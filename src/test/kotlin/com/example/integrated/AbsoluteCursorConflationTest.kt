@@ -25,7 +25,7 @@ class AbsoluteCursorConflationTest {
             queueType = "q",
             event = "promote",
             // delta 방식의 promotedCount는 곧 ids.size였다(= 이번 tick 승격 인원). 두 방식을 같은 payload로 비교하기 위해 함께 담는다.
-            ids = (1..promotedCount).map { "u$it" },
+            ids = (1..promotedCount).map { "u$it" }.toSet(),
             admittedThrough = admittedThrough
         )
 
@@ -60,7 +60,7 @@ class AbsoluteCursorConflationTest {
 
     @Test
     fun `실제 StateFlow 느린 구독자에서도 절대 커서는 정확하고 delta는 어긋난다`() = runBlocking(Dispatchers.Default) {
-        val sink = MutableStateFlow(QueueChangePayload("q", "none", emptyList()))
+        val sink = MutableStateFlow(QueueChangePayload("q", "none", emptySet()))
         val received = mutableListOf<QueueChangePayload>()
 
         val collector = launch {

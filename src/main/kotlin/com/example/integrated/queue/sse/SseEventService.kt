@@ -14,9 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.stereotype.Service
 import java.time.Duration
@@ -39,7 +38,7 @@ class SseEventService(
 
         fun getSink(queueType: String): MutableStateFlow<QueueChangePayload> {
             return sinks.computeIfAbsent(queueType) {
-                MutableStateFlow(QueueChangePayload(queueType, EVENT_NONE, emptyList()))
+                MutableStateFlow(QueueChangePayload(queueType, EVENT_NONE, emptySet()))
             }
         }
 
@@ -54,11 +53,12 @@ class SseEventService(
         queueType: String,
         userId: String
     ): Flow<ServerSentEvent<String>> {
-        val initial = flowOf(
-            QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptyList())
-        )
+        val initial = QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptySet())
 
-        return merge(initial, getSink(queueType))
+        // merge는 구독자마다 채널을 만들어 이벤트마다 채널 송수신·코루틴 재개 비용이 붙는다 (2만 연결 JFR에서 CPU의 약 20%).
+        // StateFlow는 완료되지 않으므로 init을 앞에 붙이는 onStart로 충분하다 — init이 항상 첫 이벤트로 나간다
+        return getSink(queueType)
+            .onStart { emit(initial) }
             // cancel 이벤트는 본인일 때만 처리, 타인의 취소는 다음 promote 시점에 rank 갱신으로 자연 반영됨
             .filter { payload ->
                 when (payload.event) {

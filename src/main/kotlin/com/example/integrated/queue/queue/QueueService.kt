@@ -107,7 +107,7 @@ class QueueService(
                     QueueChangePayload(
                             queueType = queueType,
                             event = "cancel",
-                            ids = listOf(userId)
+                            ids = setOf(userId)
                     )
             )
             redisPublisher.publish(CHANNEL_NAME, payload)

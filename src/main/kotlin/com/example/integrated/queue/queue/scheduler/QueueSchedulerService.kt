@@ -80,7 +80,7 @@ class QueueSchedulerService(
                     QueueChangePayload(
                             queueType = queueType,
                             event = EVENT_PROMOTE,
-                            ids = result.ids,
+                            ids = result.ids.toSet(),
                             admittedThrough = result.admittedThrough,
                             emitTs = System.currentTimeMillis()
                     )
