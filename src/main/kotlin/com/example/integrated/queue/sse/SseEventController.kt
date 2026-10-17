@@ -1,13 +1,13 @@
 package com.example.integrated.queue.sse
 
 import com.example.integrated.util.Loggable
-import kotlinx.coroutines.flow.Flow
 import org.springframework.http.MediaType
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import reactor.core.publisher.Flux
 
 @RequestMapping("/queue")
 @RestController
@@ -19,7 +19,7 @@ class SseEventController(
     fun streamQueue(
         @RequestParam queueType: String,
         @RequestParam userId: String,
-    ): Flow<ServerSentEvent<String>> {
+    ): Flux<ServerSentEvent<String>> {
         return sseEventService.streamQueueEvents(queueType, userId)
     }
 }
