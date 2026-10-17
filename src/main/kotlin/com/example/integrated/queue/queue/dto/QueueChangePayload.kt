@@ -10,4 +10,17 @@ data class QueueChangePayload(
     val admittedThrough: Long = 0,
     // 발행 시각(epoch ms). 클라이언트가 수신 시각과 비교해 발행→수신 E2E 지연을 잰다 — 전원이 똑같이 늦는 지연은 수신 시각 간 폭만으로는 드러나지 않는다
     val emitTs: Long = 0
-)
+) {
+    // StateFlow는 구독자마다 이전 값과 새 값을 equals로 비교한다. 생성된 equals는 선언 순서대로 비교해 승격 인원만큼 도는
+    // ids 비교가 먼저 실행되므로(2만 연결 JFR에서 CPU 약 19%), 이벤트마다 달라지는 스칼라를 먼저 비교해 바로 끝낸다.
+    // 비교 대상 필드는 생성된 equals와 같고 순서만 다르다 — hashCode는 생성된 것을 그대로 쓴다
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is QueueChangePayload) return false
+        return admittedThrough == other.admittedThrough &&
+            emitTs == other.emitTs &&
+            event == other.event &&
+            queueType == other.queueType &&
+            ids == other.ids
+    }
+}
