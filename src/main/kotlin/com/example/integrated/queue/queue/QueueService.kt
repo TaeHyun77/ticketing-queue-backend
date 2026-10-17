@@ -13,7 +13,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.ReactiveRedisTemplate
+import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseCookie
 import org.springframework.http.ResponseEntity
@@ -36,6 +38,14 @@ class QueueService(
         private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>,
         private val objectMapper: ObjectMapper
 ) : Loggable {
+
+    companion object {
+        // 참가열 토큰 만료 판정을 마스터 시계(redis TIME) 기준으로 수행하는 스크립트
+        private val CHECK_ALLOW_EXPIRED_SCRIPT: RedisScript<Long> = RedisScript.of(
+                ClassPathResource("scripts/check-allow-expired.lua"),
+                Long::class.java
+        )
+    }
 
     suspend fun registerUserToWaitQueue(
             queueType: String,
@@ -165,14 +175,14 @@ class QueueService(
     ): Boolean {
         val key = "$queueType$ALLOW_QUEUE"
 
-        val score = reactiveRedisTemplate.opsForZSet()
-                .score(key, userId)
+        // 만료 판정을 마스터 시계(redis TIME) 기준으로 수행해 앱 서버 clock skew를 제거한다.
+        // 반환 1 = 유효(미만료), 그 외(0/null) = 만료 또는 미존재
+        val valid = reactiveRedisTemplate
+                .execute(CHECK_ALLOW_EXPIRED_SCRIPT, listOf(key), listOf(userId))
+                .next()
                 .awaitSingleOrNull()
-                ?: return true
 
-        val now = System.currentTimeMillis().toDouble()
-
-        return score < now
+        return valid != 1L
     }
 
     private fun isTokenMismatch(

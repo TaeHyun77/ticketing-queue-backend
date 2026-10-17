@@ -7,9 +7,8 @@
 
 -- ARGV[1] : userId
 -- ARGV[2] : 참가열 최대 수용 인원 (maxCapacity)
--- ARGV[3] : 현재 시각 밀리초 (참가열 만료 정리용)
--- ARGV[4] : 참가열 score (expireAt)
--- ARGV[5] : queueType (레지스트리 멤버)
+-- ARGV[3] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
+-- ARGV[4] : queueType (레지스트리 멤버)
 
 -- 반환 값: 단일 정수
 -- -1 : 대기열 중복
@@ -24,9 +23,14 @@ local activeKey = KEYS[4]
 
 local userId = ARGV[1]
 local maxCapacity = tonumber(ARGV[2])
-local nowMs = tonumber(ARGV[3])
-local expireAt = tonumber(ARGV[4])
-local queueType = ARGV[5]
+local tokenTtlMs = tonumber(ARGV[3])
+local queueType = ARGV[4]
+
+-- 시각은 앱 서버 시계가 아닌 마스터 시계 하나로 단일화한다 (다중 앱 서버 clock skew 제거).
+-- effect-replication 하에서 TIME은 복제 안전하다 — 결과 쓰기 명령만 복제되기 때문.
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local expireAt = nowMs + tokenTtlMs
 
 -- 1. 대기열에 이미 존재하는지 확인
 if redis.call('ZSCORE', waitKey, userId) then

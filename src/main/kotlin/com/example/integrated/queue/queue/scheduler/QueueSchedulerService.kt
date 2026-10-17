@@ -55,9 +55,6 @@ class QueueSchedulerService(
     }
 
     suspend fun promoteUsers(queueType: String): Long {
-        val nowMs = System.currentTimeMillis()
-        val expireAt = nowMs + tokenTtlMs
-
         val keys = listOf(
                 "$queueType$ALLOW_QUEUE",
                 "$queueType$WAIT_QUEUE",
@@ -65,10 +62,10 @@ class QueueSchedulerService(
                 "$ADMITTED_COUNTER_KEY_PREFIX$queueType"
         )
 
+        // 만료 시각(expireAt)은 Lua 내부에서 마스터 시계(redis TIME)로 계산한다. 앱은 TTL만 전달한다.
         val args = listOf(
                 maxCapacity.toString(),
-                nowMs.toString(),
-                expireAt.toString(),
+                tokenTtlMs.toString(),
                 queueType
         )
 
@@ -97,9 +94,6 @@ class QueueSchedulerService(
             queueType: String,
             userId: String
     ): Long {
-        val nowMs = System.currentTimeMillis()
-        val expireAt = nowMs + tokenTtlMs
-
         val keys = listOf(
                 "$queueType$ALLOW_QUEUE",
                 "$queueType$WAIT_QUEUE",
@@ -107,11 +101,11 @@ class QueueSchedulerService(
                 ACTIVE_QUEUE_KEY
         )
 
+        // 만료 시각(expireAt)은 Lua 내부에서 마스터 시계(redis TIME)로 계산한다. 앱은 TTL만 전달한다.
         val args = listOf(
                 userId,
                 maxCapacity.toString(),
-                nowMs.toString(),
-                expireAt.toString(),
+                tokenTtlMs.toString(),
                 queueType
         )
 
