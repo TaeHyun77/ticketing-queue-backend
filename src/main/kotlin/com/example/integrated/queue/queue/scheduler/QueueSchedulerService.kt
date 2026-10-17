@@ -81,7 +81,8 @@ class QueueSchedulerService(
                             queueType = queueType,
                             event = EVENT_PROMOTE,
                             ids = result.ids,
-                            admittedThrough = result.admittedThrough
+                            admittedThrough = result.admittedThrough,
+                            emitTs = System.currentTimeMillis()
                     )
             )
             redisPublisher.publish(CHANNEL_NAME, payload)

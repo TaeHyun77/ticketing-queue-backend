@@ -6,5 +6,7 @@ data class QueueChangePayload(
     val ids: List<String>,
     // 이 큐에서 지금까지 승격된 누적 인원, 클라이언트는 rank = R0 - (admittedThrough - A0)로 자기 순번을 계산합니다.
     // 절대값이라 StateFlow conflation으로 중간 값이 유실돼도 최신 값 하나로 정확도가 유지됩니다.
-    val admittedThrough: Long = 0
+    val admittedThrough: Long = 0,
+    // 발행 시각(epoch ms). 클라이언트가 수신 시각과 비교해 발행→수신 E2E 지연을 잰다 — 전원이 똑같이 늦는 지연은 수신 시각 간 폭만으로는 드러나지 않는다
+    val emitTs: Long = 0
 )

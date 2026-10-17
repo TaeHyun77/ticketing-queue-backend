@@ -92,7 +92,7 @@ class SseEventService(
 
             // promote 팬아웃(본인 미포함) : 구독자별 rank를 계산하지 않고 절대 커서만 전송
             if (payload.event == EVENT_PROMOTE) {
-                return sse("moved", MovedSseEvent(payload.admittedThrough))
+                return sse("moved", MovedSseEvent(payload.admittedThrough, payload.emitTs))
             }
 
             // init : 접속자 본인의 현재 rank 1회 조회 (연결당 1회, 팬아웃 아님)

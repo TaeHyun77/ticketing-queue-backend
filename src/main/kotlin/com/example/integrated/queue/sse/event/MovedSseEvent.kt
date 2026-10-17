@@ -5,5 +5,7 @@ package com.example.integrated.queue.sse.event
 // 클라이언트가 init에서 받은 앵커(rank R0, admittedThrough A0)로 rank = R0 - (admittedThrough - A0)를 계산한다.
 // 절대값이라 StateFlow conflation으로 중간 값이 유실돼도 최신 값 하나로 정확도가 유지된다.
 data class MovedSseEvent(
-    val admittedThrough: Long
+    val admittedThrough: Long,
+    // 승격 이벤트 발행 시각(epoch ms) — 클라이언트 측 E2E 전달 지연 측정용
+    val emitTs: Long
 )
