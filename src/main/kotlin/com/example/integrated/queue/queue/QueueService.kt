@@ -12,7 +12,6 @@ import com.example.integrated.util.*
 import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.coroutines.reactor.awaitSingleOrNull
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.ReactiveRedisTemplate
 import org.springframework.data.redis.core.script.RedisScript
@@ -24,15 +23,10 @@ import org.springframework.stereotype.Service
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
-import java.util.*
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 @Service
 class QueueService(
-        @Value("\${queue.validation.key}")
-        private val validationKey: String,
-
+        private val queueTokenProvider: QueueTokenProvider,
         private val queueSchedulerService: QueueSchedulerService,
         private val redisPublisher: RedisPublisher,
         private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>,
@@ -125,11 +119,13 @@ class QueueService(
             userId: String,
             response: ServerHttpResponse
     ): ResponseEntity<String> {
-        if (!isAllowTokenExpired(queueType, userId)) {
+        val expireAtMs = findAllowExpireAt(queueType, userId)
+
+        if (expireAtMs != null) {
             val encodedName = URLEncoder.encode(userId, StandardCharsets.UTF_8)
             val cookieName = "reserve-user-access-cookie-$encodedName"
 
-            val token = createAccessToken(queueType, userId)
+            val token = queueTokenProvider.issue(queueType, userId, expireAtMs)
 
             val responseCookie = ResponseCookie.from(cookieName, token)
                     .path("/")
@@ -144,50 +140,30 @@ class QueueService(
         }
     }
 
-    fun createAccessToken(
-            queueType: String,
-            userId: String
-    ): String {
-        try {
-            val mac = Mac.getInstance("HmacSHA256")
-            val keySpec = SecretKeySpec(validationKey.toByteArray(StandardCharsets.UTF_8), "HmacSHA256")
-            mac.init(keySpec)
-
-            val raw = "$queueType:$userId"
-            val digest = mac.doFinal(raw.toByteArray(StandardCharsets.UTF_8))
-
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-        } catch (e: Exception) {
-            log.error(e) { "토큰 생성 중 에러 발생." }
-            throw ReserveException(HttpStatus.BAD_REQUEST, ErrorCode.FAIL_TO_GENERATE_TOKEN)
-        }
-    }
-
     suspend fun isAllowTokenValid(
             queueType: String,
             userId: String,
             token: String
-    ): Boolean = !(isAllowTokenExpired(queueType, userId) || isTokenMismatch(queueType, userId, token))
+    ): Boolean = queueTokenProvider.isValid(token, queueType, userId) && !isAllowTokenExpired(queueType, userId)
 
     suspend fun isAllowTokenExpired(
             queueType: String,
             userId: String
-    ): Boolean {
+    ): Boolean = findAllowExpireAt(queueType, userId) == null
+
+    // 참가열에 있는 사용자의 만료 시각(ms). 만료됐거나 참가열에 없으면 null
+    private suspend fun findAllowExpireAt(
+            queueType: String,
+            userId: String
+    ): Long? {
         val key = "$queueType$ALLOW_QUEUE"
 
         // 만료 판정을 마스터 시계(redis TIME) 기준으로 수행해 앱 서버 clock skew를 제거한다.
-        // 반환 1 = 유효(미만료), 그 외(0/null) = 만료 또는 미존재
-        val valid = reactiveRedisTemplate
+        // 반환 0 또는 null = 만료 또는 미존재
+        return reactiveRedisTemplate
                 .execute(CHECK_ALLOW_EXPIRED_SCRIPT, listOf(key), listOf(userId))
                 .next()
                 .awaitSingleOrNull()
-
-        return valid != 1L
+                ?.takeIf { it > 0L }
     }
-
-    private fun isTokenMismatch(
-            queueType: String,
-            userId: String,
-            token: String
-    ): Boolean = createAccessToken(queueType, userId) != token
 }
