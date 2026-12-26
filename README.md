@@ -69,6 +69,36 @@ Docker를 활용하여 분산 환경을 구성했으며, 각 애플리케이션 
 
    입장한 사용자에게 로그인 아이디, 대기열 이름, 만료 시각을 담아 서명한 토큰을 발급합니다. 만료 시각은 allow 큐의 만료 시각과 같습니다. 예약 서버는 같은 키로 토큰만 확인하면 되므로 대기열 서버에 다시 묻지 않습니다.<br><br>
 
+### 실행 방법
+---
+이 저장소만 받으면 화면, 예약 서버, 대기열 서버 3대, MySQL, Redis를 한 번에 실행할 수 있습니다. 예약 서버와 화면은 각 저장소의 main을 받아 빌드합니다.
+
+1. 비밀값을 만듭니다. 처음 한 번만 실행합니다.
+
+   ```bash
+   cat > .env <<EOF
+   QUEUE_TOKEN_SECRET=$(openssl rand -base64 32)
+   JWT_SECRET=$(openssl rand -base64 32)
+   MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)
+   EOF
+   ```
+
+2. 실행하고 예시 공연을 넣습니다. 처음에는 이미지를 빌드하느라 몇 분 걸립니다.
+
+   ```bash
+   docker compose up -d --build --wait
+   docker compose exec -T mysql sh -c 'mysql --default-character-set=utf8mb4 -uroot -p"$MYSQL_ROOT_PASSWORD" reserve_project' < demo-data.sql
+   ```
+
+3. http://localhost:8079 에서 회원가입한 뒤 예매합니다. nginx가 경로에 따라 화면, 예약 서버(`/reserve/`), 대기열 서버(`/queue/`)로 나눕니다.
+
+예약 서버나 화면을 IDE에서 직접 실행하며 개발할 때는 대기열만 띄웁니다. 예약 서버는 8080번, 화면은 `npm start`로 3000번에서 실행합니다.
+
+```bash
+RESERVE_SERVER_URL=http://host.docker.internal:8080 docker compose up -d --wait nginx
+```
+<br>
+
 ### 주요 기능
 ---
 1. Redis ZSet 기반 대기열과 참가열을 분리 설계하여, 대기 순서 관리와 입장 제어를 처리하는 상태 기반 큐 구조를 구현했습니다.

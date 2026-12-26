@@ -16,8 +16,8 @@ services:
       - SERVER_NAME=queueing01
       # 입장 토큰 서명 키. .env 파일이나 셸 환경변수로 넣는다 ( 생성: openssl rand -base64 32 )
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
-      # 예매 오픈 시각을 가져올 예약 서버 ( 지금은 컨테이너 밖에서 실행한다 )
-      - RESERVE_SERVER_URL=http://host.docker.internal:8080
+      # 예매 오픈 시각을 가져올 예약 서버
+      - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
@@ -57,7 +57,7 @@ services:
     environment:
       - SERVER_NAME=queueing02
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
-      - RESERVE_SERVER_URL=http://host.docker.internal:8080
+      - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
@@ -97,7 +97,7 @@ services:
     environment:
       - SERVER_NAME=queueing03
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
-      - RESERVE_SERVER_URL=http://host.docker.internal:8080
+      - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
@@ -124,83 +124,73 @@ services:
     networks:
       - integrated-net
 
-#  mysql:
-#    image: mysql:8.0
-#    container_name: reserve-mysql
-#    environment:
-#      MYSQL_ROOT_PASSWORD: "0136"
-#      MYSQL_DATABASE: reserve_project
-#    healthcheck:
-#      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-#      interval: 10s
-#      timeout: 5s
-#      retries: 5
-#    ports:
-#      - "3307:3306"
-#    volumes:
-#      - mysql-data:/var/lib/mysql
-#    networks:
-#      - integrated-net
-#
-#  # --- 예약 프로젝트 ---
-#
-#  reserve-1:
-#    image: ayeah77/integrated-reserve
-#    container_name: reserve01
-#    healthcheck:
-#      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
-#      interval: 10s
-#      timeout: 5s
-#      retries: 5
-#    environment:
-#      - JAVA_OPTS=-Xms256m -Xmx512m
-#      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
-#      - SPRING_DATASOURCE_USERNAME=root
-#      - SPRING_DATASOURCE_PASSWORD=0136
-#      - SPRING_DATA_REDIS_HOST=redis-master
-#    ports:
-#      - "8084:8080"
-#    depends_on:
-#      mysql:
-#        condition: service_healthy
-#      redis-sentinel01:
-#        condition: service_healthy
-#      redis-sentinel02:
-#        condition: service_healthy
-#      redis-sentinel03:
-#        condition: service_healthy
-#    networks:
-#      - integrated-net
-#
-#  reserve-2:
-#    image: ayeah77/integrated-reserve
-#    container_name: reserve02
-#    healthcheck:
-#      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
-#      interval: 10s
-#      timeout: 5s
-#      retries: 5
-#    environment:
-#      - JAVA_OPTS=-Xms256m -Xmx512m
-#      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
-#      - SPRING_DATASOURCE_USERNAME=root
-#      - SPRING_DATASOURCE_PASSWORD=0136
-#      - SPRING_DATA_REDIS_HOST=redis-master
-#    ports:
-#      - "8085:8080"
-#    depends_on:
-#      mysql:
-#        condition: service_healthy
-#      redis-sentinel01:
-#        condition: service_healthy
-#      redis-sentinel02:
-#        condition: service_healthy
-#      redis-sentinel03:
-#        condition: service_healthy
-#    networks:
-#      - integrated-net
+  # --- 예약 서버와 화면 ---
+  # 저장소를 따로 받지 않아도 실행되도록 GitHub의 main을 빌드한다.
+  # 로컬에서 고친 코드로 실행하려면 .env의 RESERVE_CONTEXT, FRONT_CONTEXT에 폴더 경로를 넣는다.
+  mysql:
+    image: mysql:8.0
+    container_name: reserve-mysql
+    mem_limit: 1g
+    healthcheck:
+      # 처음 실행할 때 잠깐 뜨는 초기화용 서버는 TCP를 열지 않으므로, 주소를 지정해 준비가 끝났는지 확인한다
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:?.env 파일에 MYSQL_ROOT_PASSWORD를 넣어야 합니다}
+      - MYSQL_DATABASE=reserve_project
+      - TZ=Asia/Seoul
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - integrated-net
 
-  # --- Nginx ---
+  # 입장 정원(queue.allow.max-capacity)이 한 대를 기준으로 정한 값이므로, 대수를 늘리면 정원도 함께 조정한다
+  reserve:
+    build: ${RESERVE_CONTEXT:-https://github.com/TaeHyun77/ticketing-reserve-backend.git#main}
+    image: local/reserve:latest
+    container_name: reserve
+    cpus: 2.0
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    environment:
+      # 예매 오픈 시각과 공연 시각을 한국 시간으로 비교한다
+      - JAVA_TOOL_OPTIONS=-Xms512m -Xmx512m -Duser.timezone=Asia/Seoul
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/reserve_project?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8&serverTimezone=Asia/Seoul
+      - SPRING_DATASOURCE_USERNAME=root
+      - DB_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET:?.env 파일에 JWT_SECRET을 넣어야 합니다}
+      - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET}
+      # 메일 계정이 없어도 실행되도록 예약 확인 메일을 보내지 않는다
+      - EMAIL_OUTBOX_SCHEDULER_ENABLED=false
+      - MANAGEMENT_HEALTH_MAIL_ENABLED=false
+      - MAIL_USERNAME=disabled
+      - MAIL_PASSWORD=disabled
+      - MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,prometheus
+    ports:
+      # npm start로 화면을 개발할 때 쓰는 주소
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - integrated-net
+
+  front:
+    build: ${FRONT_CONTEXT:-https://github.com/TaeHyun77/Queue-Reservation-Front.git#main}
+    image: local/reserve-front:latest
+    container_name: reserve-front
+    networks:
+      - integrated-net
+
+  # 화면, 예약 서버, 대기열 서버를 주소 하나로 제공한다
   nginx:
     image: nginx:latest
     container_name: integrated-nginx
@@ -222,10 +212,6 @@ services:
         condition: service_healthy
       queueing-back-3:
         condition: service_healthy
-#      reserve-1:
-#        condition: service_healthy
-#      reserve-2:
-#        condition: service_healthy
     networks:
       - integrated-net
 

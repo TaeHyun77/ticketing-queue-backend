@@ -21,3 +21,10 @@ scrape_configs:
           - 'queueing01:9292'
           - 'queueing02:9292'
           - 'queueing03:9292'
+
+  - job_name: "reserve"
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - 'reserve:8080'
