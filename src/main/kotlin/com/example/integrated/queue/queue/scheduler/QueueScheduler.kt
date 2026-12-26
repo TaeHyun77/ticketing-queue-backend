@@ -21,7 +21,6 @@ class QueueScheduler(
         private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>,
 ) : Loggable {
 
-    // "이 시스템이 시작된 이후로 한 번이라도 사용자가 진입한 적 있는 큐" 는 모두 스케줄링 대상
     @Scheduled(
             fixedDelayString = "\${queue.allow.interval-ms}",
             initialDelay = 5000
@@ -33,8 +32,6 @@ class QueueScheduler(
         redisLockUtil.acquireLockAndRun(SCHEDULING_KEY, leaseTime = lockLeaseMs, timeUnit = TimeUnit.MILLISECONDS) {
             knownQueues.forEach { queueType ->
                 try {
-                    // Lua 스크립트 하나로 만료 정리 + 빈 자리 계산 + 승격을 원자적으로 처리
-                    // 빈 큐는 Lua 내부에서 즉시 count=0 으로 리턴되므로 별도 정리 분기 불필요
                     val count = queueSchedulerService.promoteUsers(queueType)
                     if (count > 0L) {
                         log.info { "$queueType 허용열로 이동한 사용자 : $count" }

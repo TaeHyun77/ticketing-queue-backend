@@ -15,6 +15,19 @@ services:
     environment:
       - SERVER_NAME=queueing01
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+      # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
+      - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
+    # 다수 SSE 연결이 컨테이너 기본 FD 한도(1024)에 막히지 않도록 상향
+    ulimits:
+      nofile:
+        soft: 1000000
+        hard: 1000000
+    # 컨테이너 로그가 무한히 커져 디스크를 채우지 않도록 회전 상한
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     ports:
       - "8081:8081"
     depends_on:
@@ -40,6 +53,19 @@ services:
     environment:
       - SERVER_NAME=queueing02
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+      # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
+      - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
+    # 다수 SSE 연결이 컨테이너 기본 FD 한도(1024)에 막히지 않도록 상향
+    ulimits:
+      nofile:
+        soft: 1000000
+        hard: 1000000
+    # 컨테이너 로그가 무한히 커져 디스크를 채우지 않도록 회전 상한
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     ports:
       - "8082:8081"
     depends_on:
@@ -65,6 +91,19 @@ services:
     environment:
       - SERVER_NAME=queueing03
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+      # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
+      - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
+    # 다수 SSE 연결이 컨테이너 기본 FD 한도(1024)에 막히지 않도록 상향
+    ulimits:
+      nofile:
+        soft: 1000000
+        hard: 1000000
+    # 컨테이너 로그가 무한히 커져 디스크를 채우지 않도록 회전 상한
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     ports:
       - "8083:8081"
     depends_on:
@@ -77,85 +116,93 @@ services:
     networks:
       - integrated-net
 
-  # --- 예약 프로젝트 ---
-  mysql:
-    image: mysql:8.0
-    container_name: reserve-mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: "0136"
-      MYSQL_DATABASE: reserve_project
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    ports:
-      - "3307:3306"
-    volumes:
-      - mysql-data:/var/lib/mysql
-    networks:
-      - integrated-net
-
-  reserve-1:
-    image: ayeah77/integrated-reserve
-    container_name: reserve01
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    environment:
-      - JAVA_OPTS=-Xms256m -Xmx512m
-      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
-      - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=0136
-      - SPRING_DATA_REDIS_HOST=redis-master
-    ports:
-      - "8084:8080"
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis-sentinel01:
-        condition: service_healthy
-      redis-sentinel02:
-        condition: service_healthy
-      redis-sentinel03:
-        condition: service_healthy
-    networks:
-      - integrated-net
-
-  reserve-2:
-    image: ayeah77/integrated-reserve
-    container_name: reserve02
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    environment:
-      - JAVA_OPTS=-Xms256m -Xmx512m
-      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
-      - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=0136
-      - SPRING_DATA_REDIS_HOST=redis-master
-    ports:
-      - "8085:8080"
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis-sentinel01:
-        condition: service_healthy
-      redis-sentinel02:
-        condition: service_healthy
-      redis-sentinel03:
-        condition: service_healthy
-    networks:
-      - integrated-net
+#  mysql:
+#    image: mysql:8.0
+#    container_name: reserve-mysql
+#    environment:
+#      MYSQL_ROOT_PASSWORD: "0136"
+#      MYSQL_DATABASE: reserve_project
+#    healthcheck:
+#      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+#      interval: 10s
+#      timeout: 5s
+#      retries: 5
+#    ports:
+#      - "3307:3306"
+#    volumes:
+#      - mysql-data:/var/lib/mysql
+#    networks:
+#      - integrated-net
+#
+#  # --- 예약 프로젝트 ---
+#
+#  reserve-1:
+#    image: ayeah77/integrated-reserve
+#    container_name: reserve01
+#    healthcheck:
+#      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
+#      interval: 10s
+#      timeout: 5s
+#      retries: 5
+#    environment:
+#      - JAVA_OPTS=-Xms256m -Xmx512m
+#      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
+#      - SPRING_DATASOURCE_USERNAME=root
+#      - SPRING_DATASOURCE_PASSWORD=0136
+#      - SPRING_DATA_REDIS_HOST=redis-master
+#    ports:
+#      - "8084:8080"
+#    depends_on:
+#      mysql:
+#        condition: service_healthy
+#      redis-sentinel01:
+#        condition: service_healthy
+#      redis-sentinel02:
+#        condition: service_healthy
+#      redis-sentinel03:
+#        condition: service_healthy
+#    networks:
+#      - integrated-net
+#
+#  reserve-2:
+#    image: ayeah77/integrated-reserve
+#    container_name: reserve02
+#    healthcheck:
+#      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
+#      interval: 10s
+#      timeout: 5s
+#      retries: 5
+#    environment:
+#      - JAVA_OPTS=-Xms256m -Xmx512m
+#      - SPRING_DATASOURCE_URL=jdbc:mysql://reserve-mysql:3306/reserve_project?useSSL=false&useUnicode=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true
+#      - SPRING_DATASOURCE_USERNAME=root
+#      - SPRING_DATASOURCE_PASSWORD=0136
+#      - SPRING_DATA_REDIS_HOST=redis-master
+#    ports:
+#      - "8085:8080"
+#    depends_on:
+#      mysql:
+#        condition: service_healthy
+#      redis-sentinel01:
+#        condition: service_healthy
+#      redis-sentinel02:
+#        condition: service_healthy
+#      redis-sentinel03:
+#        condition: service_healthy
+#    networks:
+#      - integrated-net
 
   # --- Nginx ---
   nginx:
     image: nginx:latest
     container_name: integrated-nginx
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    sysctls:
+      # nginx → 앱 업스트림 연결은 nginx IP 하나에서 나가므로 기본 임시 포트 범위(약 2.8만)로는 대량 연결을 열 수 없다
+      - net.ipv4.ip_local_port_range=1024 65535
     ports:
       - "8079:90"
     volumes:
@@ -167,10 +214,10 @@ services:
         condition: service_healthy
       queueing-back-3:
         condition: service_healthy
-      reserve-1:
-        condition: service_healthy
-      reserve-2:
-        condition: service_healthy
+#      reserve-1:
+#        condition: service_healthy
+#      reserve-2:
+#        condition: service_healthy
     networks:
       - integrated-net
 

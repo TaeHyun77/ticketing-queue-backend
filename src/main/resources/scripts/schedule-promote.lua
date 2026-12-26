@@ -6,9 +6,8 @@
 -- KEYS[4] : 누적 승격 카운터 키 (queue:admitted:{queueType}, 영구 보존)
 --
 -- ARGV[1] : 참가열 최대 수용 인원 (maxCapacity)
--- ARGV[2] : 현재 시각 밀리초 (만료 판단용)
--- ARGV[3] : 참가열 score (expireAt)
--- ARGV[4] : queueType (레지스트리 멤버)
+-- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
+-- ARGV[3] : queueType (레지스트리 멤버)
 --
 -- 반환 값: { count, ids, admittedThrough } 구조의 JSON 문자열
 --   count           : 이번 tick에 승격된 사용자 수
@@ -21,9 +20,14 @@ local activeKey = KEYS[3]
 local admittedKey = KEYS[4]
 
 local maxCapacity = tonumber(ARGV[1])
-local nowMs = tonumber(ARGV[2])
-local expireAt = tonumber(ARGV[3])
-local queueType = ARGV[4]
+local tokenTtlMs = tonumber(ARGV[2])
+local queueType = ARGV[3]
+
+-- 시각은 앱 서버 시계가 아닌 마스터 시계 하나로 단일화한다 (다중 앱 서버 clock skew 제거).
+-- effect-replication 하에서 TIME은 복제 안전하다 — 결과 쓰기 명령만 복제되기 때문.
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local expireAt = nowMs + tokenTtlMs
 
 local function emptyResult()
     -- cjson은 빈 테이블을 배열([])이 아닌 객체({})로 인코딩해 역직렬화가 실패하므로 리터럴로 반환
