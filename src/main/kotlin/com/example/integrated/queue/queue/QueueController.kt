@@ -53,10 +53,11 @@ class QueueController (
     ): ResponseEntity<String> = queueService.issueAccessTokenCookie(queueType, userId, response)
 
     // 토큰의 유효성 판단
-    @PostMapping("/isValidateToken/{token}")
+    // 주소는 nginx 로그에 남으므로 토큰은 헤더로 받는다
+    @PostMapping("/isValidateToken")
     suspend fun isAccessTokenValid(
         @RequestBody request: QueueRequest,
-        @PathVariable("token") token: String
+        @RequestHeader("X-Queue-Token") token: String
     ): Boolean =
         queueService.isAllowTokenValid(request.queueType, request.userId, token)
 
