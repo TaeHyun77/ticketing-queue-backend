@@ -28,7 +28,8 @@ class QueueScheduler(
     suspend fun scheduling() {
         redisLockUtil.acquireLockAndRun(SCHEDULING_KEY, leaseTime = lockLeaseMs, timeUnit = TimeUnit.MILLISECONDS) {
             // 대기자가 없어도 채워 두어야 새로 온 사용자가 기다리지 않고 바로 입장할 수 있다
-            val quota = queueSchedulerService.refillQuota()
+            // 락의 lease가 주기 사이의 최소 간격이므로, 정상일 때는 앞 주기에 입장한 인원이 여기에 걸리지 않는다
+            val quota = queueSchedulerService.refillQuota(lockLeaseMs)
             promoteWaitingUsers(quota)
         }
     }

@@ -63,12 +63,12 @@ class QueueSchedulerService(
         const val EVENT_PROMOTE = "promote"
     }
 
-    // 다음 주기까지 입장시킬 수 있는 인원을 정하고 반환한다
-    suspend fun refillQuota(): Long =
+    // 다음 주기까지 입장시킬 수 있는 인원을 정하고 반환한다. 최근 intervalMs 동안 입장한 인원은 주기당 상한에서 뺀다
+    suspend fun refillQuota(intervalMs: Long): Long =
             reactiveRedisTemplate.execute(
                     REFILL_QUOTA_SCRIPT,
                     listOf(ACTIVE_QUEUE_KEY, ADMISSION_QUOTA_KEY),
-                    listOf(maxCapacity.toString(), maxPerInterval.toString(), ALLOW_QUEUE)
+                    listOf(maxCapacity.toString(), maxPerInterval.toString(), ALLOW_QUEUE, intervalMs.toString(), tokenTtlMs.toString())
             )
                     .next()
                     .awaitSingle()

@@ -15,7 +15,7 @@ const val SCHEDULING_KEY = "scheduling-key"
 // 큐별 누적 승격 카운터(절대 커서). 실제 키는 "queue:admitted:{queueType}", TTL 없이 영구 보존된다.
 const val ADMITTED_COUNTER_KEY_PREFIX = "queue:admitted:"
 
-// 다음 주기까지 더 입장시킬 수 있는 인원(Hash). 모든 공연의 승격과 바로 입장이 함께 차감한다
+// 다음 주기까지 더 입장시킬 수 있는 인원. 모든 공연의 승격과 바로 입장이 함께 차감한다
 const val ADMISSION_QUOTA_KEY = "queue:admission-quota"
 
 inline fun <reified T> ObjectMapper.readValueFromJson(json: String): T {
