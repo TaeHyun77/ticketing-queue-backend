@@ -31,6 +31,7 @@ class AdmissionLimitTest {
     companion object {
         private const val WAITING = 0L
         private const val ENTERED = 1L
+        private const val INTERVAL_MS = 50L
 
         private val redis = GenericContainer(DockerImageName.parse("redis:7.2")).withExposedPorts(6379).apply { start() }
         private val redisTemplate = ReactiveStringRedisTemplate(
@@ -67,9 +68,8 @@ class AdmissionLimitTest {
         val results = (1..8).map { register("performance_1", "user$it") }
         assertEquals(List(3) { ENTERED } + List(5) { WAITING }, results)
 
-        // 방금 바로 입장한 3명이 다음 주기의 몫을 미리 쓴 것이므로 이번에는 승격하지 않는다
-        nextInterval()
-        assertEquals(3, admittedCount("performance_1"))
+        // 방금 바로 입장한 3명이 상한을 채웠으므로, 주기가 곧바로 시작되면 아무도 들어가지 않는다
+        assertEquals(0, service.refillQuota(INTERVAL_MS))
 
         nextInterval()
         assertEquals((1..6).map { "user$it" }.toSet(), admittedUsers("performance_1"))
@@ -80,6 +80,22 @@ class AdmissionLimitTest {
         // 대기자 2명이 쓰고 남은 1명은 다음 주기를 기다리지 않고 바로 입장한다
         assertEquals(ENTERED, register("performance_1", "user9"))
         assertEquals(WAITING, register("performance_1", "user10"))
+    }
+
+    @Test
+    @DisplayName("늦어진 승격 - 서버가 밀려 앞 주기의 승격이 다음 주기와 붙어도 합쳐서 상한까지만 입장")
+    fun `늦어진 승격`() = runBlocking {
+        limit(capacity = 100, perInterval = 3)
+        repeat(9) { register("performance_1", "user$it") }
+        delay(INTERVAL_MS)
+
+        val quota = service.refillQuota(INTERVAL_MS)
+        delay(INTERVAL_MS)
+        assertEquals(3, service.promoteUsers("performance_1", quota))
+
+        assertEquals(0, service.refillQuota(INTERVAL_MS))
+        nextInterval()
+        assertEquals(9, admittedCount("performance_1"))
     }
 
     @Test
@@ -133,31 +149,33 @@ class AdmissionLimitTest {
         val queues = listOf("performance_1", "performance_2", "performance_3")
 
         (1..8).forEach { interval ->
-            val before = admittedCount(*queues.toTypedArray())
             val registrations = (1..60).map {
                 launch(Dispatchers.IO) { register(queues[it % 3], "user-$interval-$it") }
             }
             nextInterval()
             registrations.forEach { it.join() }
 
-            // 등록이 주기의 앞뒤에 걸쳐도 합쳐서 상한을 넘지 않는다
             val admitted = admittedCount(*queues.toTypedArray())
-            assertTrue(admitted - before <= perInterval, "한 번에 ${admitted - before}명 입장")
             assertTrue(admitted <= 100, "정원 초과 ${admitted}명")
         }
         assertEquals(100, admittedCount(*queues.toTypedArray()))
+
+        // 등록이 주기의 앞뒤에 걸쳐도, 한 주기 길이의 어떤 구간에도 상한보다 많이 들어가지 않는다
+        val times = queues.flatMap { admittedTimes(it) }.sorted()
+        val largest = times.indices.maxOf { start -> times.drop(start).count { it - times[start] < INTERVAL_MS } }
+        assertTrue(largest <= perInterval, "한 주기 안에 ${largest}명 입장")
     }
 
     // 정원과 상한을 정하고 첫 주기를 시작한다
     private suspend fun limit(capacity: Long, perInterval: Long, ttlMs: Long = 60_000) {
         service = QueueSchedulerService(capacity, perInterval, ttlMs, redisTemplate, RedisPublisher(redisTemplate), jacksonObjectMapper())
-        scheduler = QueueScheduler(1, service, RedisLockUtil(redisTemplate), redisTemplate)
+        scheduler = QueueScheduler(INTERVAL_MS, service, RedisLockUtil(redisTemplate), redisTemplate)
         nextInterval()
     }
 
-    // 스케줄링 락은 lease(1ms)가 지나야 풀리므로 잠시 기다린 뒤 실행한다
+    // 스케줄링 락은 lease가 지나야 풀리므로 한 주기를 기다린 뒤 실행한다
     private suspend fun nextInterval() {
-        delay(5)
+        delay(INTERVAL_MS + 5)
         scheduler.scheduling()
     }
 
@@ -165,6 +183,11 @@ class AdmissionLimitTest {
 
     private suspend fun admittedUsers(queueType: String): Set<String> =
         redisTemplate.opsForZSet().range("$queueType$ALLOW_QUEUE", Range.unbounded()).collectList().awaitSingle().toSet()
+
+    // 점수는 만료 시각이므로 모두 같은 시간만큼 뒤로 밀린 입장 시각과 같다
+    private suspend fun admittedTimes(queueType: String): List<Long> =
+        redisTemplate.opsForZSet().rangeWithScores("$queueType$ALLOW_QUEUE", Range.unbounded())
+            .map { it.score!!.toLong() }.collectList().awaitSingle()
 
     private suspend fun admittedCount(vararg queueTypes: String): Int = queueTypes.sumOf { admittedUsers(it).size }
 }

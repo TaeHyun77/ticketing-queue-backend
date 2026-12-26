@@ -4,7 +4,7 @@
 -- KEYS[2] : 대기열 키 (ZSet)
 -- KEYS[3] : 시퀀스 카운터 키 (queue:seq:{queueType}, 영구 보존)
 -- KEYS[4] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
--- KEYS[5] : 입장 인원 키 (queue:admission-quota, Hash) — 스케줄러가 주기마다 다시 정한다
+-- KEYS[5] : 더 입장시킬 수 있는 인원 키 (queue:admission-quota) — 스케줄러가 주기마다 다시 정한다
 
 -- ARGV[1] : userId
 -- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
@@ -46,14 +46,13 @@ if redis.call('ZSCORE', allowKey, userId) then
     return -2
 end
 
-local remaining = tonumber(redis.call('HGET', quotaKey, 'remaining') or '0')
+local remaining = tonumber(redis.call('GET', quotaKey) or '0')
 local waitCount = redis.call('ZCARD', waitKey)
 
 -- 4. 남은 입장 인원이 있고 '대기자가 없을 때만' 참가열에 직접 삽입
 --    대기자가 있으면 빈자리는 반드시 대기열 선두에게 양보해야 FIFO가 유지됨 (여기서 신규 유저를 직행시키면 먼저 온 대기자를 추월 → 선착순 위반)
 if remaining > 0 and waitCount == 0 then
-    redis.call('HINCRBY', quotaKey, 'remaining', -1)
-    redis.call('HINCRBY', quotaKey, 'direct', 1)
+    redis.call('DECR', quotaKey)
     redis.call('ZADD', allowKey, expireAt, userId)
     -- 이 큐에 상태(allow)가 생겼으므로 스케줄링 대상으로 등록
     redis.call('SADD', activeKey, queueType)
