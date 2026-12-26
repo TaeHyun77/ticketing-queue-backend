@@ -1,11 +1,12 @@
--- 스케줄러 전용 Lua 스크립트: 만료 정리 + 빈 자리 계산 + 승격을 원자적으로 수행
+-- 스케줄러 전용 Lua 스크립트: 만료 정리 + 승격 + 남은 입장 인원 차감을 원자적으로 수행
 --
 -- KEYS[1] : 참가열 키 (ZSet)
 -- KEYS[2] : 대기열 키 (ZSet)
 -- KEYS[3] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
 -- KEYS[4] : 누적 승격 카운터 키 (queue:admitted:{queueType}, 영구 보존)
+-- KEYS[5] : 입장 인원 키 (queue:admission-quota, Hash)
 --
--- ARGV[1] : 참가열 최대 수용 인원 (maxCapacity)
+-- ARGV[1] : 이번에 이 공연에서 승격할 수 있는 최대 인원 (limit)
 -- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
 -- ARGV[3] : queueType (레지스트리 멤버)
 --
@@ -18,8 +19,9 @@ local allowKey = KEYS[1]
 local waitKey = KEYS[2]
 local activeKey = KEYS[3]
 local admittedKey = KEYS[4]
+local quotaKey = KEYS[5]
 
-local maxCapacity = tonumber(ARGV[1])
+local limit = tonumber(ARGV[1])
 local tokenTtlMs = tonumber(ARGV[2])
 local queueType = ARGV[3]
 
@@ -37,26 +39,27 @@ end
 -- 1. 참가열에서 만료된 사용자 정리
 redis.call('ZREMRANGEBYSCORE', allowKey, '-inf', nowMs)
 
--- 2. 빈 자리 계산
-local currentCount = redis.call('ZCARD', allowKey)
-local vacancy = maxCapacity - currentCount
-if vacancy <= 0 then return emptyResult() end
-
--- 3. 대기열에서 빈 자리만큼 꺼내서 참가열에 삽입
-local waitUsers = redis.call('ZPOPMIN', waitKey, vacancy)
-if #waitUsers == 0 then
-    -- 대기자 없음. 참가열까지 비었으면(모두 만료) 이 큐는 완전히 소진 → 레지스트리에서 제거
-    if currentCount == 0 then
+-- 2. 대기자가 없으면 종료
+if redis.call('ZCARD', waitKey) == 0 then
+    -- 참가열까지 비었으면(모두 만료) 이 큐는 완전히 소진 → 레지스트리에서 제거
+    if redis.call('ZCARD', allowKey) == 0 then
         redis.call('SREM', activeKey, queueType)
     end
     return emptyResult()
 end
 
+-- 3. 배정받은 인원만큼 대기열에서 꺼내서 참가열에 삽입
+--    인원이 배정된 뒤에 바로 입장한 사용자가 있을 수 있으므로 남은 인원을 다시 확인한다
+local count = math.min(limit, tonumber(redis.call('HGET', quotaKey, 'remaining') or '0'))
+if count <= 0 then return emptyResult() end
+
+local waitUsers = redis.call('ZPOPMIN', waitKey, count)
 local promotedIds = {}
 for i = 1, #waitUsers, 2 do
     redis.call('ZADD', allowKey, expireAt, waitUsers[i])
     table.insert(promotedIds, waitUsers[i])
 end
+redis.call('HINCRBY', quotaKey, 'remaining', -#promotedIds)
 
 -- 누적 승격 카운터를 원자적으로 올려 절대 커서를 얻는다. 승격이 실제 일어난 경우에만 증가하므로
 -- StateFlow conflation으로 중간 값이 유실돼도 최신 admittedThrough 하나면 클라이언트가 정확한 순번을 복원한다.

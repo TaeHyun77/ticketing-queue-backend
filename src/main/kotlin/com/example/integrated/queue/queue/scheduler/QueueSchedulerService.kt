@@ -3,6 +3,7 @@ package com.example.integrated.queue.queue.scheduler
 import com.example.integrated.queue.queue.dto.QueueChangePayload
 import com.example.integrated.redis.pubsub.RedisPublisher
 import com.example.integrated.util.ACTIVE_QUEUE_KEY
+import com.example.integrated.util.ADMISSION_QUOTA_KEY
 import com.example.integrated.util.ADMITTED_COUNTER_KEY_PREFIX
 import com.example.integrated.util.ALLOW_QUEUE
 import com.example.integrated.util.CHANNEL_NAME
@@ -22,6 +23,9 @@ class QueueSchedulerService(
         @Value("\${queue.allow.max-capacity}")
         private val maxCapacity: Long,
 
+        @Value("\${queue.allow.max-per-interval}")
+        private val maxPerInterval: Long,
+
         @Value("\${queue.allow.token-ttl-ms}")
         private val tokenTtlMs: Long,
 
@@ -31,6 +35,11 @@ class QueueSchedulerService(
 ) : Loggable {
 
     companion object {
+        private val REFILL_QUOTA_SCRIPT: RedisScript<Long> = RedisScript.of(
+                ClassPathResource("scripts/refill-quota.lua"),
+                Long::class.java
+        )
+
         private val ENQUEUE_OR_ALLOW_SCRIPT: RedisScript<Long> = RedisScript.of(
                 ClassPathResource("scripts/enqueue-or-allow.lua"),
                 Long::class.java
@@ -54,17 +63,33 @@ class QueueSchedulerService(
         const val EVENT_PROMOTE = "promote"
     }
 
-    suspend fun promoteUsers(queueType: String): Long {
+    // 다음 주기까지 입장시킬 수 있는 인원을 정하고 반환한다
+    suspend fun refillQuota(): Long =
+            reactiveRedisTemplate.execute(
+                    REFILL_QUOTA_SCRIPT,
+                    listOf(ACTIVE_QUEUE_KEY, ADMISSION_QUOTA_KEY),
+                    listOf(maxCapacity.toString(), maxPerInterval.toString(), ALLOW_QUEUE)
+            )
+                    .next()
+                    .awaitSingle()
+
+    suspend fun countWaitingUsers(queueType: String): Long =
+            reactiveRedisTemplate.opsForZSet()
+                    .size("$queueType$WAIT_QUEUE")
+                    .awaitSingle()
+
+    suspend fun promoteUsers(queueType: String, limit: Long): Long {
         val keys = listOf(
                 "$queueType$ALLOW_QUEUE",
                 "$queueType$WAIT_QUEUE",
                 ACTIVE_QUEUE_KEY,
-                "$ADMITTED_COUNTER_KEY_PREFIX$queueType"
+                "$ADMITTED_COUNTER_KEY_PREFIX$queueType",
+                ADMISSION_QUOTA_KEY
         )
 
         // 만료 시각(expireAt)은 Lua 내부에서 마스터 시계(redis TIME)로 계산한다. 앱은 TTL만 전달한다.
         val args = listOf(
-                maxCapacity.toString(),
+                limit.toString(),
                 tokenTtlMs.toString(),
                 queueType
         )
@@ -99,13 +124,13 @@ class QueueSchedulerService(
                 "$queueType$ALLOW_QUEUE",
                 "$queueType$WAIT_QUEUE",
                 "queue:seq:$queueType",
-                ACTIVE_QUEUE_KEY
+                ACTIVE_QUEUE_KEY,
+                ADMISSION_QUOTA_KEY
         )
 
         // 만료 시각(expireAt)은 Lua 내부에서 마스터 시계(redis TIME)로 계산한다. 앱은 TTL만 전달한다.
         val args = listOf(
                 userId,
-                maxCapacity.toString(),
                 tokenTtlMs.toString(),
                 queueType
         )
