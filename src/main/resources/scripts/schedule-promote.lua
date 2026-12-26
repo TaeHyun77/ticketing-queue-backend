@@ -4,7 +4,7 @@
 -- KEYS[2] : 대기열 키 (ZSet)
 -- KEYS[3] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
 -- KEYS[4] : 누적 승격 카운터 키 (queue:admitted:{queueType}, 영구 보존)
--- KEYS[5] : 입장 인원 키 (queue:admission-quota, Hash)
+-- KEYS[5] : 더 입장시킬 수 있는 인원 키 (queue:admission-quota)
 --
 -- ARGV[1] : 이번에 이 공연에서 승격할 수 있는 최대 인원 (limit)
 -- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
@@ -50,7 +50,7 @@ end
 
 -- 3. 배정받은 인원만큼 대기열에서 꺼내서 참가열에 삽입
 --    인원이 배정된 뒤에 바로 입장한 사용자가 있을 수 있으므로 남은 인원을 다시 확인한다
-local count = math.min(limit, tonumber(redis.call('HGET', quotaKey, 'remaining') or '0'))
+local count = math.min(limit, tonumber(redis.call('GET', quotaKey) or '0'))
 if count <= 0 then return emptyResult() end
 
 local waitUsers = redis.call('ZPOPMIN', waitKey, count)
@@ -59,7 +59,7 @@ for i = 1, #waitUsers, 2 do
     redis.call('ZADD', allowKey, expireAt, waitUsers[i])
     table.insert(promotedIds, waitUsers[i])
 end
-redis.call('HINCRBY', quotaKey, 'remaining', -#promotedIds)
+redis.call('DECRBY', quotaKey, #promotedIds)
 
 -- 누적 승격 카운터를 원자적으로 올려 절대 커서를 얻는다. 승격이 실제 일어난 경우에만 증가하므로
 -- StateFlow conflation으로 중간 값이 유실돼도 최신 admittedThrough 하나면 클라이언트가 정확한 순번을 복원한다.
