@@ -5,7 +5,7 @@
 -- KEYS[1] : 참가열 키 (ZSet)
 -- ARGV[1] : userId
 --
--- 반환: 1 = 유효(미만료 상태로 참가열에 존재), 0 = 만료 또는 미존재
+-- 반환: 만료 시각(ms) = 유효(미만료 상태로 참가열에 존재), 0 = 만료 또는 미존재
 
 local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
 if not score then
@@ -19,4 +19,4 @@ if tonumber(score) < nowMs then
     return 0
 end
 
-return 1
+return tonumber(score)

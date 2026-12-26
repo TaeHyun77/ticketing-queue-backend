@@ -43,3 +43,6 @@ out/
 results/
 queue_benchmark_results/
 queue-test/
+
+### 비밀값 ###
+.env
