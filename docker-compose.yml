@@ -314,6 +314,7 @@ services:
       timeout: 3s
       retries: 10
     environment:
+      - ALLOW_EMPTY_PASSWORD=yes
       - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000 # 마스터가 죽었다고 판단하기까지 기다리는 시간
       - REDIS_SENTINEL_FAILOVER_TIMEOUT=60000 # failover 전체 과정의 최대 시간
       - REDIS_SENTINEL_PARALLEL_SYNCS=2 # 동시에 슬레이브 동기화할 개수
@@ -343,6 +344,7 @@ services:
       timeout: 3s
       retries: 10
     environment:
+      - ALLOW_EMPTY_PASSWORD=yes
       - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000
       - REDIS_SENTINEL_FAILOVER_TIMEOUT=60000
       - REDIS_SENTINEL_PARALLEL_SYNCS=2
@@ -372,6 +374,7 @@ services:
       timeout: 3s
       retries: 10
     environment:
+      - ALLOW_EMPTY_PASSWORD=yes
       - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000
       - REDIS_SENTINEL_FAILOVER_TIMEOUT=60000
       - REDIS_SENTINEL_PARALLEL_SYNCS=2
