@@ -220,10 +220,12 @@ services:
       - integrated-net
 
   # --- Redis Master-Slave + Sentinel ---
+  # restart: 죽은 노드가 돌아와야 다음 장애도 버틴다. Docker를 켤 때마다 함께 뜨지 않도록 unless-stopped 대신 on-failure를 쓴다
   redis-master:
     image: "bitnami/redis:latest"
     hostname: redis-master
     container_name: queue-redis-master
+    restart: on-failure
     cpus: 2.0
     mem_limit: 1g
     healthcheck:
@@ -234,6 +236,9 @@ services:
     environment:
       - REDIS_REPLICATION_MODE=master
       - ALLOW_EMPTY_PASSWORD=yes
+      # Sentinel이 IP 대신 이름으로 기억하게 한다. IP로 기억하면 failover 뒤 stop, up 할 때 Sentinel이 뜨지 못한다
+      # Sentinel의 REDIS_SENTINEL_ANNOUNCE_HOSTNAMES와 함께 써야 한다
+      - REDIS_REPLICA_IP=redis-master
       # 정상 복제본이 1개 미만이면 쓰기를 거부하여 failover 유실 창을 복제 지연(최대 10초)으로 상한
       - REDIS_EXTRA_FLAGS=--min-replicas-to-write 1 --min-replicas-max-lag 10
     ports:
@@ -248,6 +253,7 @@ services:
     image: "bitnami/redis:latest"
     hostname: redis-slave01
     container_name: queue-redis-slave01
+    restart: on-failure
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -257,6 +263,7 @@ services:
       - REDIS_REPLICATION_MODE=slave
       - ALLOW_EMPTY_PASSWORD=yes
       - REDIS_MASTER_HOST=redis-master
+      - REDIS_REPLICA_IP=redis-slave01
       # failover로 마스터 승격 시에도 동일한 쓰기 거부 정책을 유지하기 위해 slave에도 적용
       - REDIS_EXTRA_FLAGS=--min-replicas-to-write 1 --min-replicas-max-lag 10
     ports:
@@ -273,6 +280,7 @@ services:
     image: "bitnami/redis:latest"
     hostname: redis-slave02
     container_name: queue-redis-slave02
+    restart: on-failure
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -282,6 +290,7 @@ services:
       - REDIS_REPLICATION_MODE=slave
       - ALLOW_EMPTY_PASSWORD=yes
       - REDIS_MASTER_HOST=redis-master
+      - REDIS_REPLICA_IP=redis-slave02
       # failover로 마스터 승격 시에도 동일한 쓰기 거부 정책을 유지하기 위해 slave에도 적용
       - REDIS_EXTRA_FLAGS=--min-replicas-to-write 1 --min-replicas-max-lag 10
     ports:
@@ -298,6 +307,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel01
     container_name: queue-redis-sentinel01
+    restart: on-failure
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
       interval: 5s
@@ -312,6 +322,7 @@ services:
       - REDIS_MASTER_PORT_NUMBER=6379 # 초기 마스터의 포트 번호
       - REDIS_MASTER_SET=toMaster # Sentinel에서 사용하는 마스터 이름 (식별자)
       - REDIS_SENTINEL_QUORUM=2 # 마스터 장애를 인정하기 위한 Sentinel 최소 개수
+      - REDIS_SENTINEL_ANNOUNCE_HOSTNAMES=yes # 마스터와 복제본을 IP 대신 이름으로 저장하고 앱에 알림
     depends_on:
       redis-master:
         condition: service_healthy
@@ -328,6 +339,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel02
     container_name: queue-redis-sentinel02
+    restart: on-failure
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
       interval: 5s
@@ -342,6 +354,7 @@ services:
       - REDIS_MASTER_PORT_NUMBER=6379
       - REDIS_MASTER_SET=toMaster
       - REDIS_SENTINEL_QUORUM=2
+      - REDIS_SENTINEL_ANNOUNCE_HOSTNAMES=yes
     depends_on:
       redis-master:
         condition: service_healthy
@@ -358,6 +371,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel03
     container_name: queue-redis-sentinel03
+    restart: on-failure
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
       interval: 5s
@@ -372,6 +386,7 @@ services:
       - REDIS_MASTER_PORT_NUMBER=6379
       - REDIS_MASTER_SET=toMaster
       - REDIS_SENTINEL_QUORUM=2
+      - REDIS_SENTINEL_ANNOUNCE_HOSTNAMES=yes
     depends_on:
       redis-master:
         condition: service_healthy
