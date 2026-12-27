@@ -7,6 +7,7 @@ import com.example.integrated.util.Loggable
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseEntity
 import org.springframework.http.server.reactive.ServerHttpResponse
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 
 @RequestMapping("/queue")
@@ -21,9 +22,9 @@ class QueueController (
     @PostMapping("/register")
     suspend fun registerUser(
         @RequestBody request: QueueRequest,
+        @AuthenticationPrincipal userId: String,
     ): RegisterResult {
         val queueType = request.queueType
-        val userId = request.userId
 
         log.info { "대기열 등록 요청 : server=$serverName, userId=$userId, queueType=$queueType" }
 
@@ -34,21 +35,21 @@ class QueueController (
     @GetMapping("/get/rank")
     suspend fun getUserRank(
         @RequestParam queueType: String,
-        @RequestParam userId: String,
+        @AuthenticationPrincipal userId: String,
     ): Long = queueService.getWaitQueueRank(queueType, userId)
 
     // 대기열/참가열 통합 상태 조회 ( SSE 재접속·유실 복구 시 클라이언트 재동기화용 )
     @GetMapping("/get/status")
     suspend fun getUserStatus(
         @RequestParam queueType: String,
-        @RequestParam userId: String,
+        @AuthenticationPrincipal userId: String,
     ): QueueStatusResponse = queueService.getQueueStatus(queueType, userId)
 
     // 쿠키에 토큰 전달
     @GetMapping("/create/cookie")
     suspend fun issueAccessTokenCookie(
         @RequestParam queueType: String,
-        @RequestParam userId: String,
+        @AuthenticationPrincipal userId: String,
         response: ServerHttpResponse
     ): ResponseEntity<String> = queueService.issueAccessTokenCookie(queueType, userId, response)
 
@@ -57,21 +58,24 @@ class QueueController (
     @PostMapping("/isValidateToken")
     suspend fun isAccessTokenValid(
         @RequestBody request: QueueRequest,
-        @RequestHeader("X-Queue-Token") token: String
+        @RequestHeader("X-Queue-Token") token: String,
+        @AuthenticationPrincipal userId: String
     ): Boolean =
-        queueService.isAllowTokenValid(request.queueType, request.userId, token)
+        queueService.isAllowTokenValid(request.queueType, userId, token)
 
     // 대기열 or 참가열 등록 취소
     @PostMapping("/cancel")
     suspend fun cancelReserve(
         @RequestBody request: QueueRequest,
+        @AuthenticationPrincipal userId: String,
     ): Boolean =
-        queueService.cancelUser(request.queueType, request.userId)
+        queueService.cancelUser(request.queueType, userId)
 
     // 새로고침 시 대기열 순번을 맨 뒤로 밀기 ( 대기열에 없으면 false, no-op )
     @PostMapping("/move-to-tail")
     suspend fun moveToTail(
         @RequestBody request: QueueRequest,
+        @AuthenticationPrincipal userId: String,
     ): Boolean =
-        queueService.moveToWaitQueueTail(request.queueType, request.userId)
+        queueService.moveToWaitQueueTail(request.queueType, userId)
 }

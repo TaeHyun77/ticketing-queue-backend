@@ -3,6 +3,7 @@
 -- KEYS[1] : 대기열 키 (ZSet)
 -- KEYS[2] : 참가열 키 (ZSet)
 -- KEYS[3] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
+-- KEYS[4] : 확인을 기다리는 입장자 키 (ZSet)
 --
 -- ARGV[1] : userId
 -- ARGV[2] : queueType (레지스트리 멤버)
@@ -15,6 +16,7 @@
 local waitKey = KEYS[1]
 local allowKey = KEYS[2]
 local activeKey = KEYS[3]
+local unconfirmedKey = KEYS[4]
 local userId = ARGV[1]
 local queueType = ARGV[2]
 
@@ -31,6 +33,7 @@ if redis.call('ZREM', waitKey, userId) > 0 then
 end
 
 if redis.call('ZREM', allowKey, userId) > 0 then
+    redis.call('ZREM', unconfirmedKey, userId)
     removeIfDrained()
     return 'allow'
 end

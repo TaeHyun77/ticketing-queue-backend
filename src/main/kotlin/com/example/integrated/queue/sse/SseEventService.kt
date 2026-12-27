@@ -8,7 +8,7 @@ import com.example.integrated.queue.sse.event.ErrorSseEvent
 import com.example.integrated.queue.sse.event.MovedSseEvent
 import com.example.integrated.queue.sse.event.UpdateSseEvent
 import com.example.integrated.util.Loggable
-import com.example.integrated.util.isRedisConnectionException
+import com.example.integrated.util.isRedisUnavailable
 import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.reactor.asFlux
+import org.springframework.core.NestedExceptionUtils
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.stereotype.Service
 import reactor.core.publisher.Flux
@@ -35,6 +36,8 @@ class SseEventService(
         const val EVENT_PROMOTE = "promote"
         const val EVENT_CANCEL = "cancel"
         const val EVENT_NONE = "none"
+
+        private val RECONNECT_DELAY = Duration.ofSeconds(3)
 
         private val sinks = ConcurrentHashMap<String, MutableStateFlow<QueueChangePayload>>()
 
@@ -77,23 +80,26 @@ class SseEventService(
         userId: String
     ): Flux<ServerSentEvent<String>> {
         val initial = QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptySet())
+        val sink = getSink(queueType)
+        // StateFlow는 연결할 때 마지막 이벤트를 다시 전달한다. 자리를 회수당해 다시 등록한 사람이 지난 승격을
+        // 자기 차례로 받지 않도록, 연결하기 전의 이벤트는 건너뛴다. 그때까지의 상태는 init이 알려 준다
+        val lastEvent = sink.value
+        val cancelSink = Sinks.many().unicast().onBackpressureBuffer<Unit>()
 
         // merge는 구독자마다 채널을 만들어 이벤트마다 채널 송수신·코루틴 재개 비용이 붙는다 (2만 연결 JFR에서 CPU의 약 20%).
         // StateFlow는 완료되지 않으므로 init을 앞에 붙이는 onStart로 충분하다 — init이 항상 첫 이벤트로 나간다
-        val shared = getSink(queueType)
+        val shared = sink
             .onStart { emit(initial) }
-            .filter { it.event == EVENT_INIT || it.event == EVENT_PROMOTE }
+            .filter { it !== lastEvent && (it.event == EVENT_INIT || it.event == EVENT_PROMOTE) }
             .map { buildSseEvent(queueType, userId, it) }
-            .catch { e ->
-                log.error { "SSE 처리 중 에러: ${e.message}" }
-                emit(sse("error", ErrorSseEvent("SSE 이벤트 전송 오류 발생")))
-            }
+            .catch { e -> emit(buildClosingEvent(e)) }
             .asFlux()
+            // 오류로 끝나면 아래의 취소 알림도 끝내야 연결이 닫힌다
+            .doOnComplete { cancelSink.tryEmitComplete() }
 
         // 취소 알림만 연결별 sink로 받아 합친다. Reactor merge는 한쪽만 방출할 때 큐 없이 바로 내려보내므로
         // 승격 이벤트 경로에 연결별 채널 비용이 다시 생기지 않는다
         val key = "$queueType:$userId"
-        val cancelSink = Sinks.many().unicast().onBackpressureBuffer<Unit>()
         val cancelled = cancelSink.asFlux().map { sse("cancelled", CancelledSseEvent(userId)) }
 
         return Flux.merge(shared, cancelled)
@@ -106,49 +112,51 @@ class SseEventService(
         userId: String,
         payload: QueueChangePayload,
     ): ServerSentEvent<String> {
-        return try {
-            // 본인 승격 : ZRANK 없이 confirmed 즉시 송신
-            if (payload.event == EVENT_PROMOTE && userId in payload.ids) {
-                return sse("confirmed", ConfirmSseEvent(userId))
-            }
-
-            // promote 팬아웃(본인 미포함) : 구독자별 rank를 계산하지 않고 절대 커서만 전송
-            if (payload.event == EVENT_PROMOTE) {
-                return sse("moved", MovedSseEvent(payload.admittedThrough, payload.emitTs))
-            }
-
-            // init : 접속자 본인의 현재 rank 1회 조회 (연결당 1회, 팬아웃 아님)
-            val rank = queueService.getWaitQueueRank(queueType, userId)
-
-            if (rank > 0) {
-                // 앵커용 절대 커서를 rank 다음에 읽습니다.
-                val admittedThrough = queueService.getAdmittedThrough(queueType)
-                sse("update", UpdateSseEvent(rank, admittedThrough))
-            } else {
-                // 대기열에 없으면 참가열 확인 (Lua 원자성으로 둘 중 하나에 반드시 존재해야 정상)
-                val isInAllowQueue = !queueService.isAllowTokenExpired(queueType, userId)
-
-                if (isInAllowQueue) {
-                    sse("confirmed", ConfirmSseEvent(userId))
-                } else {
-                    // 대기열/참가열 모두 없음 → 취소 또는 토큰 만료
-                    sse("cancelled", CancelledSseEvent(userId))
-                }
-            }
-        } catch (e: Exception) {
-            if (isRedisConnectionException(e)) {
-                log.warn { "Redis 연결 실패 ${e.message}" }
-
-                ServerSentEvent.builder<String>("")
-                    .event("retry")
-                    .retry(Duration.ofSeconds(30))
-                    .comment("redis-failover")
-                    .build()
-            } else {
-                log.error { "SSE 이벤트 생성 중 에러: ${e.message}" }
-                sse("error", ErrorSseEvent("SSE 이벤트 생성 실패"))
-            }
+        // 본인 승격 : ZRANK 없이 confirmed 즉시 송신
+        if (payload.event == EVENT_PROMOTE && userId in payload.ids) {
+            return sse("confirmed", ConfirmSseEvent(userId))
         }
+
+        // promote 팬아웃(본인 미포함) : 구독자별 rank를 계산하지 않고 절대 커서만 전송
+        if (payload.event == EVENT_PROMOTE) {
+            return sse("moved", MovedSseEvent(payload.admittedThrough, payload.emitTs))
+        }
+
+        // init : 접속자 본인의 현재 rank 1회 조회 (연결당 1회, 팬아웃 아님)
+        val rank = queueService.getWaitQueueRank(queueType, userId)
+
+        if (rank > 0) {
+            // 앵커용 절대 커서를 rank 다음에 읽습니다.
+            val admittedThrough = queueService.getAdmittedThrough(queueType)
+            return sse("update", UpdateSseEvent(rank, admittedThrough))
+        }
+
+        // 대기열에 없으면 참가열 확인 (Lua 원자성으로 둘 중 하나에 반드시 존재해야 정상)
+        val isInAllowQueue = !queueService.isAllowTokenExpired(queueType, userId)
+
+        return if (isInAllowQueue) {
+            sse("confirmed", ConfirmSseEvent(userId))
+        } else {
+            // 대기열/참가열 모두 없음 → 취소 또는 토큰 만료
+            sse("cancelled", CancelledSseEvent(userId))
+        }
+    }
+
+    // 오류가 났을 때 마지막으로 보내고 연결을 닫는 이벤트
+    private fun buildClosingEvent(e: Throwable): ServerSentEvent<String> {
+        if (isRedisUnavailable(e)) {
+            log.warn { "Redis 연결 실패로 SSE 종료 : ${NestedExceptionUtils.getMostSpecificCause(e).message}" }
+
+            // 열린 연결이 끝나면 EventSource가 스스로 다시 연결해, Redis가 복구된 뒤 순번을 다시 받는다.
+            // 처음부터 503으로 거절하면 다시 연결하지 않으므로 200으로 열고 닫는다
+            return ServerSentEvent.builder<String>()
+                .retry(RECONNECT_DELAY)
+                .comment("redis-unavailable")
+                .build()
+        }
+
+        log.error(e) { "SSE 처리 중 에러" }
+        return sse("error", ErrorSseEvent("SSE 이벤트 생성 실패"))
     }
 
     private fun sse(name: String, payload: Any): ServerSentEvent<String> =

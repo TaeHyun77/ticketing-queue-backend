@@ -122,7 +122,7 @@ class QueueService(
             userId: String,
             response: ServerHttpResponse
     ): ResponseEntity<String> {
-        val expireAtMs = findAllowExpireAt(queueType, userId)
+        val expireAtMs = queueSchedulerService.confirmAdmission(queueType, userId)
 
         if (expireAtMs != null) {
             val encodedName = URLEncoder.encode(userId, StandardCharsets.UTF_8)

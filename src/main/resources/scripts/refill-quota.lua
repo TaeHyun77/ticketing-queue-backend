@@ -1,5 +1,6 @@
 -- 다음 주기까지 입장시킬 수 있는 인원을 정한다 : min(주기당 상한 - 최근 한 주기 안에 입장한 인원, 전체 정원의 빈자리)
 -- 대기열 승격과 바로 입장이 이 값을 함께 차감하므로, 공연과 입장 경로에 관계없이 합계가 제한된다.
+-- 빈자리를 세기 전에, 입장하고 확인 시간 안에 토큰을 받지 않은 사용자의 자리를 회수한다.
 --
 -- KEYS[1] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
 -- KEYS[2] : 다음 주기까지 더 입장시킬 수 있는 인원 키 (queue:admission-quota)
@@ -9,6 +10,7 @@
 -- ARGV[3] : 참가열 키 접미사
 -- ARGV[4] : 최근 입장 인원을 세는 시간 밀리초 (intervalMs)
 -- ARGV[5] : 참가열 토큰 TTL 밀리초 (tokenTtlMs)
+-- ARGV[6] : 확인을 기다리는 입장자 키 접미사
 --
 -- 반환 값: 다음 주기까지 입장시킬 수 있는 인원
 --
@@ -24,6 +26,13 @@ local admitted = 0
 local recentlyAdmitted = 0
 for _, queueType in ipairs(redis.call('SMEMBERS', KEYS[1])) do
     local allowKey = queueType .. ARGV[3]
+    local unconfirmedKey = queueType .. ARGV[6]
+
+    for _, userId in ipairs(redis.call('ZRANGEBYSCORE', unconfirmedKey, '-inf', nowMs)) do
+        redis.call('ZREM', allowKey, userId)
+    end
+    redis.call('ZREMRANGEBYSCORE', unconfirmedKey, '-inf', nowMs)
+
     redis.call('ZREMRANGEBYSCORE', allowKey, '-inf', nowMs)
     admitted = admitted + redis.call('ZCARD', allowKey)
     recentlyAdmitted = recentlyAdmitted + redis.call('ZCOUNT', allowKey, '(' .. (scoreNow - tonumber(ARGV[4])), scoreNow)
