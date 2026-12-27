@@ -1,6 +1,6 @@
 package com.example.integrated
 
-import com.example.integrated.queue.queue.dto.QueueChangePayload
+import com.example.integrated.queue.queue.dto.AdmissionProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,14 +20,11 @@ import kotlin.test.assertTrue
  */
 class AbsoluteCursorConflationTest {
 
-    private fun promote(admittedThrough: Long, promotedCount: Int): QueueChangePayload =
-        QueueChangePayload(
-            queueType = "q",
-            event = "promote",
-            // delta 방식의 promotedCount는 곧 ids.size였다(= 이번 tick 승격 인원). 두 방식을 같은 payload로 비교하기 위해 함께 담는다.
-            ids = (1..promotedCount).map { "u$it" }.toSet(),
-            admittedThrough = admittedThrough
-        )
+    // delta 방식이었다면 보냈을 이번 tick의 승격 인원(promotedCount)을 비교용으로 함께 담는다
+    private data class Promotion(val progress: AdmissionProgress, val promotedCount: Long)
+
+    private fun promote(admittedThrough: Long, promotedCount: Long): Promotion =
+        Promotion(AdmissionProgress(lastSeq = admittedThrough, admittedThrough = admittedThrough), promotedCount)
 
     // 초기 앵커: init에서 클라이언트가 받는 (rank R0, admittedThrough A0)
     private val R0 = 20L
@@ -49,31 +46,31 @@ class AbsoluteCursorConflationTest {
         val observed = listOf(emitted.last())
 
         // 절대 커서 복원: rank = R0 - (A - A0)
-        val absoluteRank = R0 - (observed.last().admittedThrough - A0)
+        val absoluteRank = R0 - (observed.last().progress.admittedThrough - A0)
         assertEquals(trueRank, absoluteRank, "절대 커서는 최신 값만으로 정답(8)을 복원해야 한다")
 
         // delta 누적: 구독자가 실제로 본 이벤트의 promotedCount만 합산 → 마지막 4만 반영
-        val deltaRank = R0 - observed.sumOf { it.ids.size.toLong() }
+        val deltaRank = R0 - observed.sumOf { it.promotedCount }
         assertEquals(16L, deltaRank, "delta 방식은 유실분(3+2+3)을 못 세어 16으로 과대 보고된다")
         assertTrue(deltaRank != trueRank, "delta 방식은 정답과 영구히 어긋난다 (16 != 8)")
     }
 
     @Test
     fun `실제 StateFlow 느린 구독자에서도 절대 커서는 정확하고 delta는 어긋난다`() = runBlocking(Dispatchers.Default) {
-        val sink = MutableStateFlow(QueueChangePayload("q", "none", emptySet()))
-        val received = mutableListOf<QueueChangePayload>()
+        val sink = MutableStateFlow(AdmissionProgress(lastSeq = A0, admittedThrough = A0))
+        val received = mutableListOf<AdmissionProgress>()
 
         val collector = launch {
             sink.collect { p ->
-                if (p.event == "promote") received += p
+                if (p.admittedThrough > A0) received += p
                 delay(50) // 느린 처리 → StateFlow가 중간 값을 conflation으로 덮어씀
             }
         }
 
-        yield() // 구독자가 초기값('none')을 받도록 양보
+        yield() // 구독자가 초기값(A0)을 받도록 양보
 
         // 빠른 발행자: 4개 promote를 서스펜션 없이 연속 발행 → 느린 구독자는 중간 값을 놓친다
-        emitted.forEach { sink.value = it }
+        emitted.forEach { sink.value = it.progress }
 
         delay(400) // 구독자가 최신 값까지 소진하도록 대기
         collector.cancel()
@@ -90,7 +87,8 @@ class AbsoluteCursorConflationTest {
         assertTrue(received.size < emitted.size, "conflation으로 일부 이벤트가 유실되어야 한다 (관측=${received.size})")
 
         // delta 방식이었다면: 구독자가 실제 본 이벤트의 promotedCount 합만 반영 → 유실분만큼 영구 과대 보고
-        val deltaRank = R0 - received.sumOf { it.ids.size.toLong() }
+        val promotedCounts = emitted.associate { it.progress to it.promotedCount }
+        val deltaRank = R0 - received.sumOf { promotedCounts.getValue(it) }
         assertTrue(deltaRank != trueRank, "delta 방식은 유실로 정답과 어긋난다 (delta=$deltaRank, 정답=$trueRank)")
     }
 }

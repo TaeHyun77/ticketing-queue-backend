@@ -3,9 +3,7 @@ package com.example.integrated
 import com.example.integrated.queue.queue.scheduler.QueueScheduler
 import com.example.integrated.queue.queue.scheduler.QueueSchedulerService
 import com.example.integrated.redis.RedisLockUtil
-import com.example.integrated.redis.pubsub.RedisPublisher
 import com.example.integrated.util.ALLOW_QUEUE
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.Dispatchers
@@ -225,7 +223,7 @@ class AdmissionLimitTest {
     private suspend fun limit(capacity: Long, perInterval: Long, ttlMs: Long = 60_000, confirmTtlMs: Long = 60_000) {
         meterRegistry = SimpleMeterRegistry()
         service = QueueSchedulerService(
-            capacity, perInterval, ttlMs, confirmTtlMs, redisTemplate, RedisPublisher(redisTemplate), jacksonObjectMapper(), meterRegistry
+            capacity, perInterval, ttlMs, confirmTtlMs, redisTemplate, meterRegistry
         )
         scheduler = QueueScheduler(INTERVAL_MS, service, RedisLockUtil(redisTemplate), redisTemplate)
         nextInterval()

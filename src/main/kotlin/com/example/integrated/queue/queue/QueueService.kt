@@ -1,14 +1,13 @@
 package com.example.integrated.queue.queue
 
-import com.example.integrated.queue.queue.dto.QueueChangePayload
+import com.example.integrated.queue.queue.dto.AdmissionProgress
 import com.example.integrated.queue.queue.dto.RegisterResult
+import com.example.integrated.queue.queue.dto.WaitPosition
 import com.example.integrated.queue.queue.scheduler.QueueSchedulerService
-import com.example.integrated.redis.pubsub.RedisPublisher
 import com.example.integrated.reserveException.ErrorCode
 import com.example.integrated.reserveException.ReserveException
 import com.example.integrated.util.*
-import com.fasterxml.jackson.databind.ObjectMapper
-import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.ReactiveRedisTemplate
@@ -27,9 +26,7 @@ class QueueService(
         private val openTimeChecker: OpenTimeChecker,
         private val queueTokenProvider: QueueTokenProvider,
         private val queueSchedulerService: QueueSchedulerService,
-        private val redisPublisher: RedisPublisher,
-        private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>,
-        private val objectMapper: ObjectMapper
+        private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>
 ) : Loggable {
 
     companion object {
@@ -37,6 +34,11 @@ class QueueService(
         private val CHECK_ALLOW_EXPIRED_SCRIPT: RedisScript<Long> = RedisScript.of(
                 ClassPathResource("scripts/check-allow-expired.lua"),
                 Long::class.java
+        )
+
+        private val FIND_WAIT_POSITION_SCRIPT: RedisScript<List<*>> = RedisScript.of(
+                ClassPathResource("scripts/find-wait-position.lua"),
+                List::class.java
         )
     }
 
@@ -55,44 +57,28 @@ class QueueService(
         }
     }
 
-    suspend fun getWaitQueueRank(
-        queueType: String,
-        userId: String
-    ): Long =
-        reactiveRedisTemplate.opsForZSet()
-            .rank("$queueType$WAIT_QUEUE", userId)
-            .awaitFirstOrNull()
-            ?.let { it + 1L }
-            ?: -1L
+    // 순번과 번호는 같은 시점의 값이어야 하므로 스크립트 하나로 읽는다. 대기열에 없으면 null
+    suspend fun findWaitPosition(queueType: String, userId: String): WaitPosition? {
+        val keys = listOf("$queueType$WAIT_QUEUE", "$ADMITTED_COUNTER_KEY_PREFIX$queueType")
+        val (rank, seq, admittedThrough) = reactiveRedisTemplate.execute(FIND_WAIT_POSITION_SCRIPT, keys, listOf(userId))
+                .next()
+                .awaitSingle()
+                .map { it as Long }
 
-    suspend fun getAdmittedThrough(
-        queueType: String
-    ): Long =
-        reactiveRedisTemplate.opsForValue()
-            .get("$ADMITTED_COUNTER_KEY_PREFIX$queueType")
-            .awaitFirstOrNull()
-            ?.toLongOrNull()
-            ?: 0L
+        return if (rank > 0) WaitPosition(rank, seq, admittedThrough) else null
+    }
+
+    suspend fun getAdmissionProgress(queueType: String): AdmissionProgress {
+        val keys = listOf("$ADMITTED_SEQ_KEY_PREFIX$queueType", "$ADMITTED_COUNTER_KEY_PREFIX$queueType")
+        val (lastSeq, admittedThrough) = reactiveRedisTemplate.opsForValue().multiGet(keys).awaitSingle()
+
+        return AdmissionProgress(lastSeq?.toLongOrNull() ?: 0L, admittedThrough?.toLongOrNull() ?: 0L)
+    }
 
     suspend fun cancelUser(
         queueType: String,
         userId: String
-    ): Boolean {
-        val location = queueSchedulerService.cancelUser(queueType, userId)
-        val removed = location != "none"
-
-        if (removed) {
-            val payload = objectMapper.writeValueAsString(
-                    QueueChangePayload(
-                            queueType = queueType,
-                            event = "cancel",
-                            ids = setOf(userId)
-                    )
-            )
-            redisPublisher.publish(CHANNEL_NAME, payload)
-        }
-        return removed
-    }
+    ): Boolean = queueSchedulerService.cancelUser(queueType, userId) != "none"
 
     suspend fun moveToWaitQueueTail(
         queueType: String,
