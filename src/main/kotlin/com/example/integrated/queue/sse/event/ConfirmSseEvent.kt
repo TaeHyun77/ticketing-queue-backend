@@ -1,5 +1,0 @@
-package com.example.integrated.queue.sse.event
-
-data class ConfirmSseEvent(
-    val userId: String
-)

@@ -46,3 +46,6 @@ queue-test/
 
 ### 비밀값 ###
 .env
+
+### macOS ###
+.DS_Store
