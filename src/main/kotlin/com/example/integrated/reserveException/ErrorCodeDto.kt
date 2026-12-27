@@ -1,27 +1,15 @@
 package com.example.integrated.reserveException
 
-import org.springframework.http.ResponseEntity
-
 data class ErrorCodeDto(
     val code: String,
     val message: String,
     val detail: String?
 ) {
     companion object {
+        fun from(errorCode: ErrorCode): ErrorCodeDto =
+            ErrorCodeDto(code = errorCode.errorCode, message = errorCode.message, detail = null)
 
-        fun toException(ex: ReserveException): ResponseEntity<ErrorCodeDto> {
-            val errorType: ErrorCode = ex.errorCode
-            val detail: String? = ex.details
-
-            return ResponseEntity
-                .status(ex.status)
-                .body(
-                    ErrorCodeDto(
-                        code = errorType.errorCode,
-                        message = errorType.message,
-                        detail = detail
-                    )
-                )
-        }
+        fun from(ex: ReserveException): ErrorCodeDto =
+            from(ex.errorCode).copy(detail = ex.details)
     }
 }

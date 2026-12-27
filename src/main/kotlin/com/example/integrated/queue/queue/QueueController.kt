@@ -1,9 +1,9 @@
 package com.example.integrated.queue.queue
 
-import com.example.integrated.queue.queue.dto.QueueRequest
-import com.example.integrated.queue.queue.dto.QueueStatusResponse
+import com.example.integrated.queue.queue.dto.QueueReqDto
 import com.example.integrated.queue.queue.dto.RegisterResult
 import com.example.integrated.util.Loggable
+import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseEntity
 import org.springframework.http.server.reactive.ServerHttpResponse
@@ -21,7 +21,7 @@ class QueueController (
     // 대기열에 사용자 등록, wait/allow 진입 여부는 응답 enum으로 노출
     @PostMapping("/register")
     suspend fun registerUser(
-        @RequestBody request: QueueRequest,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): RegisterResult {
         val queueType = request.queueType
@@ -30,20 +30,6 @@ class QueueController (
 
         return queueService.registerUserToWaitQueue(queueType, userId)
     }
-
-    // 대기열에서의 사용자 순위 조회
-    @GetMapping("/get/rank")
-    suspend fun getUserRank(
-        @RequestParam queueType: String,
-        @AuthenticationPrincipal userId: String,
-    ): Long = queueService.getWaitQueueRank(queueType, userId)
-
-    // 대기열/참가열 통합 상태 조회 ( SSE 재접속·유실 복구 시 클라이언트 재동기화용 )
-    @GetMapping("/get/status")
-    suspend fun getUserStatus(
-        @RequestParam queueType: String,
-        @AuthenticationPrincipal userId: String,
-    ): QueueStatusResponse = queueService.getQueueStatus(queueType, userId)
 
     // 쿠키에 토큰 전달
     @GetMapping("/create/cookie")
@@ -57,7 +43,7 @@ class QueueController (
     // 주소는 nginx 로그에 남으므로 토큰은 헤더로 받는다
     @PostMapping("/isValidateToken")
     suspend fun isAccessTokenValid(
-        @RequestBody request: QueueRequest,
+        @Valid @RequestBody request: QueueReqDto,
         @RequestHeader("X-Queue-Token") token: String,
         @AuthenticationPrincipal userId: String
     ): Boolean =
@@ -66,7 +52,7 @@ class QueueController (
     // 대기열 or 참가열 등록 취소
     @PostMapping("/cancel")
     suspend fun cancelReserve(
-        @RequestBody request: QueueRequest,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): Boolean =
         queueService.cancelUser(request.queueType, userId)
@@ -74,7 +60,7 @@ class QueueController (
     // 새로고침 시 대기열 순번을 맨 뒤로 밀기 ( 대기열에 없으면 false, no-op )
     @PostMapping("/move-to-tail")
     suspend fun moveToTail(
-        @RequestBody request: QueueRequest,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): Boolean =
         queueService.moveToWaitQueueTail(request.queueType, userId)

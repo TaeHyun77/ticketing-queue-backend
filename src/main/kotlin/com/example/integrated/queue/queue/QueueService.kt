@@ -1,8 +1,6 @@
 package com.example.integrated.queue.queue
 
 import com.example.integrated.queue.queue.dto.QueueChangePayload
-import com.example.integrated.queue.queue.dto.QueueStatus
-import com.example.integrated.queue.queue.dto.QueueStatusResponse
 import com.example.integrated.queue.queue.dto.RegisterResult
 import com.example.integrated.queue.queue.scheduler.QueueSchedulerService
 import com.example.integrated.redis.pubsub.RedisPublisher
@@ -75,22 +73,6 @@ class QueueService(
             .awaitFirstOrNull()
             ?.toLongOrNull()
             ?: 0L
-
-    suspend fun getQueueStatus(
-        queueType: String,
-        userId: String
-    ): QueueStatusResponse {
-        val rank = getWaitQueueRank(queueType, userId)
-        if (rank > 0) {
-            return QueueStatusResponse(QueueStatus.WAIT, rank)
-        }
-
-        if (!isAllowTokenExpired(queueType, userId)) {
-            return QueueStatusResponse(QueueStatus.ALLOW)
-        }
-
-        return QueueStatusResponse(QueueStatus.NONE)
-    }
 
     suspend fun cancelUser(
         queueType: String,

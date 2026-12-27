@@ -12,6 +12,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -22,6 +24,8 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.http.codec.ServerSentEvent
+import org.springframework.http.server.reactive.ServerHttpResponse
+import org.springframework.mock.http.server.reactive.MockServerHttpResponse
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.reactive.server.WebTestClient
 import reactor.core.publisher.Flux
@@ -50,8 +54,6 @@ class LoginAuthenticationTest(@Autowired private val client: WebTestClient) {
     @ParameterizedTest
     @CsvSource(
         "POST, /queue/register",
-        "GET, /queue/get/rank?queueType=performance_1&userId=user1",
-        "GET, /queue/get/status?queueType=performance_1&userId=user1",
         "GET, /queue/create/cookie?queueType=performance_1&userId=user1",
         "POST, /queue/isValidateToken",
         "POST, /queue/cancel",
@@ -74,7 +76,6 @@ class LoginAuthenticationTest(@Autowired private val client: WebTestClient) {
     @Test
     fun `요청에 다른 사용자를 넣어도 로그인한 사용자로 처리한다`(): Unit = runBlocking {
         given(queueService.cancelUser(queueType, "user1")).willReturn(true)
-        given(queueService.getWaitQueueRank(queueType, "user1")).willReturn(3L)
 
         client.post().uri("/queue/cancel")
             .headers { it.setBearerAuth(token()) }
@@ -84,14 +85,16 @@ class LoginAuthenticationTest(@Autowired private val client: WebTestClient) {
             .expectStatus().isOk
             .expectBody(Boolean::class.java).isEqualTo(true)
 
-        client.get().uri("/queue/get/rank?queueType=$queueType&userId=user2")
+        client.get().uri("/queue/create/cookie?queueType=$queueType&userId=user2")
             .headers { it.setBearerAuth(token()) }
             .exchange()
             .expectStatus().isOk
-            .expectBody(Long::class.java).isEqualTo(3L)
 
         verify(queueService).cancelUser(queueType, "user1")
-        verify(queueService).getWaitQueueRank(queueType, "user1")
+        // eq()와 any()는 null을 반환해 Kotlin 함수에 그대로 넘길 수 없으므로 대신 넘길 값을 둔다
+        verify(queueService).issueAccessTokenCookie(
+            eq(queueType) ?: "", eq("user1") ?: "", any(ServerHttpResponse::class.java) ?: MockServerHttpResponse()
+        )
     }
 
     @Test
