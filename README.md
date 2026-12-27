@@ -83,14 +83,15 @@ Docker를 활용하여 분산 환경을 구성했으며, 각 애플리케이션 
    EOF
    ```
 
-2. 실행하고 예시 공연을 넣습니다. 처음에는 이미지를 빌드하느라 몇 분 걸립니다.
+2. 실행합니다. 처음에는 이미지를 빌드하느라 몇 분 걸립니다.
 
    ```bash
    docker compose up -d --build --wait
-   docker compose exec -T mysql sh -c 'mysql --default-character-set=utf8mb4 -uroot -p"$MYSQL_ROOT_PASSWORD" reserve_project' < demo-data.sql
    ```
 
-3. http://localhost:8079 에서 회원가입한 뒤 예매합니다. nginx가 경로에 따라 화면, 예약 서버(`/reserve/`), 대기열 서버(`/queue/`)로 나눕니다.
+3. 처음에는 등록된 공연이 없으므로 `reserve_project` 데이터베이스에 공연장, 공연, 회차, 좌석을 넣습니다.
+
+4. http://localhost:8079 에서 회원가입한 뒤 예매합니다. nginx가 경로에 따라 화면, 예약 서버(`/reserve/`), 대기열 서버(`/queue/`)로 나눕니다.
 
 예약 서버나 화면을 IDE에서 직접 실행하며 개발할 때는 대기열만 띄웁니다. 예약 서버는 8080번, 화면은 `npm start`로 3000번에서 실행합니다.
 
@@ -191,7 +192,7 @@ RESERVE_SERVER_URL=http://host.docker.internal:8080 docker compose up -d --wait 
 | 15,000명 | 1,177 ~ 1,880ms | 22 ~ 31ms |
 | 20,000명 | 7,127 ~ 7,318ms | 14 ~ 19ms |
 
-실행 방법, 전체 결과, 대기열만으로는 막지 못하는 상황은 [loadtest/README.md](loadtest/README.md)에 정리했습니다.<br><br>
+<br>
 
 ### 전체 흐름에서의 위치
 ---
