@@ -4,6 +4,7 @@ import com.example.integrated.queue.queue.QueueService
 import com.example.integrated.queue.queue.dto.AdmissionProgress
 import com.example.integrated.queue.queue.dto.WaitPosition
 import com.example.integrated.queue.sse.SseEventService
+import com.fasterxml.jackson.core.JsonParseException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.lettuce.core.RedisException
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,7 @@ import org.mockito.Mockito.verify
 import org.springframework.data.redis.RedisSystemException
 import reactor.core.publisher.Flux
 import reactor.test.StepVerifier
+import java.net.SocketException
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicReference
 
@@ -46,14 +48,28 @@ class SseEventServiceTest {
             .verify(Duration.ofSeconds(3))
     }
 
+    // 마스터를 종료한 시험에서 실측한 예외. error 이벤트를 받은 화면은 다시 연결하지 않아 차례를 잃는다
     @Test
-    fun `일시 장애가 아닌 오류는 error 이벤트로 알리고 연결을 닫는다`(): Unit = runBlocking {
-        given(queueService.findWaitPosition("broken", userId)).willThrow(IllegalStateException("버그"))
+    fun `명령을 처리하는 중에 연결이 끊겨도 다시 연결할 시간을 알린다`(): Unit = runBlocking {
+        given(queueService.findWaitPosition("connection_reset", userId)).willAnswer { throw SocketException("Connection reset") }
 
-        StepVerifier.create(service.streamQueueEvents("broken", userId))
-            .expectNextMatches { it.event() == "error" }
+        StepVerifier.create(service.streamQueueEvents("connection_reset", userId))
+            .expectNextMatches { it.retry() == Duration.ofSeconds(3) && it.event() == null }
             .expectComplete()
             .verify(Duration.ofSeconds(3))
+    }
+
+    @Test
+    fun `일시 장애가 아닌 오류는 error 이벤트로 알리고 연결을 닫는다`(): Unit = runBlocking {
+        for (bug in listOf(IllegalStateException("버그"), JsonParseException(null, "버그"))) {
+            val queueType = bug.javaClass.simpleName
+            given(queueService.findWaitPosition(queueType, userId)).willAnswer { throw bug }
+
+            StepVerifier.create(service.streamQueueEvents(queueType, userId))
+                .expectNextMatches { it.event() == "error" }
+                .expectComplete()
+                .verify(Duration.ofSeconds(3))
+        }
     }
 
     // 지난 알림을 다시 받으면 화면이 토큰을 요청했다가 거절당하고, 그 뒤 진짜 차례를 받지 못한다
