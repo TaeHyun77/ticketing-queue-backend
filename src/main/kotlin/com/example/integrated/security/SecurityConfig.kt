@@ -46,7 +46,6 @@ class SecurityConfig(
         AuthenticationWebFilter(ReactiveAuthenticationManager { Mono.just(it) })
             .apply { setServerAuthenticationConverter(loginTokenConverter) }
 
-    // 보안 필터에서 거절한 요청은 CustomExceptionHandler를 거치지 않으므로 같은 형식의 응답을 직접 쓴다
     private fun respondLoginRequired(exchange: ServerWebExchange): Mono<Void> {
         val body = objectMapper.writeValueAsBytes(ErrorCodeDto.from(ErrorCode.LOGIN_REQUIRED))
 

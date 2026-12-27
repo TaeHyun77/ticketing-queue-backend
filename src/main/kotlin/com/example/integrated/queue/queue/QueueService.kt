@@ -143,7 +143,7 @@ class QueueService(
     ): Long? {
         val key = "$queueType$ALLOW_QUEUE"
 
-        // 만료 판정을 마스터 시계(redis TIME) 기준으로 수행해 앱 서버 clock skew를 제거한다.
+        // 만료 판정을 마스터 시계(redis TIME) 기준으로 수행해 앱 서버 clock skew를 제거
         // 반환 0 또는 null = 만료 또는 미존재
         return reactiveRedisTemplate
                 .execute(CHECK_ALLOW_EXPIRED_SCRIPT, listOf(key), listOf(userId))

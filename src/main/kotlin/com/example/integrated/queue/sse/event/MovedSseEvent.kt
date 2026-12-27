@@ -1,11 +1,9 @@
 package com.example.integrated.queue.sse.event
 
-// promote 팬아웃 시 대기자 전원에게 보내는 절대 커서
-// 서버가 구독자별 rank를 계산/전송하지 않고 "지금까지 누적 N명 승격됐다"만 브로드캐스트하면,
-// 클라이언트가 init에서 받은 앵커(rank R0, admittedThrough A0)로 rank = R0 - (admittedThrough - A0)를 계산한다.
-// 절대값이라 StateFlow conflation으로 중간 값이 유실돼도 최신 값 하나로 정확도가 유지된다.
+// 승격된 누적 인원수를 브로드캐스트하고, 클라이언트가 초기 rank와 누적 승격 인원수의 차이로 현재 rank를 계산
+// 절대값을 전달하므로 StateFlow의 중간 이벤트 유실에도 정확성이 유지
 data class MovedSseEvent(
     val admittedThrough: Long,
-    // 승격 이벤트 발행 시각(epoch ms) — 클라이언트 측 E2E 전달 지연 측정용
+    // 승격 이벤트 발행 시각(epoch ms) - 클라이언트 측 E2E 전달 지연 측정용
     val emitTs: Long
 )
