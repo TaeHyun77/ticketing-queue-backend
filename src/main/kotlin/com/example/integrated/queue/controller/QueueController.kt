@@ -6,10 +6,14 @@ import com.example.integrated.queue.service.QueueService
 import com.example.integrated.util.Loggable
 import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.ResponseCookie
 import org.springframework.http.ResponseEntity
 import org.springframework.http.server.reactive.ServerHttpResponse
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Duration
 
 @RequestMapping("/queue")
 @RestController
@@ -19,6 +23,11 @@ class QueueController (
 
     private val queueService: QueueService
 ): Loggable {
+
+    companion object {
+        private val TOKEN_COOKIE_MAX_AGE: Duration = Duration.ofSeconds(600)
+    }
+
     // 대기열에 사용자 등록, wait/allow 진입 여부는 응답 enum으로 노출
     @PostMapping("/register")
     suspend fun registerUser(
@@ -38,7 +47,18 @@ class QueueController (
         @RequestParam queueType: String,
         @AuthenticationPrincipal userId: String,
         response: ServerHttpResponse
-    ): ResponseEntity<String> = queueService.issueQueueToken(queueType, userId, response)
+    ): ResponseEntity<String> {
+        val token = queueService.issueQueueToken(queueType, userId)
+
+        val encodedName = URLEncoder.encode(userId, StandardCharsets.UTF_8)
+        val cookie = ResponseCookie.from("reserve-user-access-cookie-$encodedName", token)
+            .path("/")
+            .maxAge(TOKEN_COOKIE_MAX_AGE)
+            .build()
+        response.addCookie(cookie)
+
+        return ResponseEntity.ok("쿠키 발급 완료")
+    }
 
     // 토큰의 유효성 판단
     // 주소는 nginx 로그에 남으므로 토큰은 헤더로 받는다

@@ -6,13 +6,7 @@ import com.example.integrated.queue.dto.RegisterResult
 import com.example.integrated.queue.repository.QueueRepository
 import com.example.integrated.util.Loggable
 import org.springframework.http.HttpStatus
-import org.springframework.http.ResponseCookie
-import org.springframework.http.ResponseEntity
-import org.springframework.http.server.reactive.ServerHttpResponse
 import org.springframework.stereotype.Service
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.time.Duration
 
 @Service
 class QueueService(
@@ -46,30 +40,15 @@ class QueueService(
         userId: String
     ): Boolean = queueRepository.moveToTail(queueType, userId) > 0
 
+    // 자리를 확정하고 입장 토큰을 발급한다
     suspend fun issueQueueToken(
             queueType: String,
-            userId: String,
-            response: ServerHttpResponse
-    ): ResponseEntity<String> {
+            userId: String
+    ): String {
         val expireAtMs = queueRepository.confirmAdmission(queueType, userId)
+                ?: throw BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.FAILED_TO_STORE_TOKEN_IN_COOKIE)
 
-        if (expireAtMs != null) {
-            val encodedName = URLEncoder.encode(userId, StandardCharsets.UTF_8)
-            val cookieName = "reserve-user-access-cookie-$encodedName"
-
-            val token = queueTokenProvider.issue(queueType, userId, expireAtMs)
-
-            val responseCookie = ResponseCookie.from(cookieName, token)
-                    .path("/")
-                    .maxAge(Duration.ofSeconds(600))
-                    .build()
-
-            response.addCookie(responseCookie)
-
-            return ResponseEntity.ok("쿠키 발급 완료")
-        } else {
-            throw BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.FAILED_TO_STORE_TOKEN_IN_COOKIE)
-        }
+        return queueTokenProvider.issue(queueType, userId, expireAtMs)
     }
 
     suspend fun isQueueTokenValid(
