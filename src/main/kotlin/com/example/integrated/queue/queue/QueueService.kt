@@ -26,6 +26,7 @@ import java.time.Duration
 
 @Service
 class QueueService(
+        private val openTimeChecker: OpenTimeChecker,
         private val queueTokenProvider: QueueTokenProvider,
         private val queueSchedulerService: QueueSchedulerService,
         private val redisPublisher: RedisPublisher,
@@ -45,6 +46,8 @@ class QueueService(
             queueType: String,
             userId: String
     ): RegisterResult {
+        openTimeChecker.validateOpen(queueType)
+
         val code = queueSchedulerService.enqueueOrAllow(queueType, userId)
 
         return when (code) {

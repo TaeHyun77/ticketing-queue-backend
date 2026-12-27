@@ -17,6 +17,8 @@ services:
       - SERVER_NAME=queueing01
       # 입장 토큰 서명 키. .env 파일이나 셸 환경변수로 넣는다 ( 생성: openssl rand -base64 32 )
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      # 예약 서버 없이 대기열만 측정하는 구성이므로 오픈 시각을 확인하지 않는다
+      - QUEUE_OPEN_TIME_CHECK_ENABLED=false
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN

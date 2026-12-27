@@ -16,6 +16,8 @@ services:
       - SERVER_NAME=queueing01
       # 입장 토큰 서명 키. .env 파일이나 셸 환경변수로 넣는다 ( 생성: openssl rand -base64 32 )
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      # 예매 오픈 시각을 가져올 예약 서버 ( 지금은 컨테이너 밖에서 실행한다 )
+      - RESERVE_SERVER_URL=http://host.docker.internal:8080
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
@@ -55,6 +57,7 @@ services:
     environment:
       - SERVER_NAME=queueing02
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      - RESERVE_SERVER_URL=http://host.docker.internal:8080
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
@@ -94,6 +97,7 @@ services:
     environment:
       - SERVER_NAME=queueing03
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      - RESERVE_SERVER_URL=http://host.docker.internal:8080
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
       - LOGGING_LEVEL_COM_EXAMPLE_INTEGRATED=WARN
