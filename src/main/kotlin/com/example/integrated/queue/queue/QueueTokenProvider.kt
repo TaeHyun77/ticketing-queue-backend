@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Date
 import javax.crypto.SecretKey
 
-// 대기열을 통과한 사용자의 입장 토큰을 발급하고 검증한다.
+// 대기열을 통과한 사용자의 입장 토큰을 발급하고 검증
 // 다른 서버가 대기열 서버를 호출하지 않고도 검사할 수 있도록 사용자, 대기열, 만료 시각을 토큰에 담는다.
 @Component
 class QueueTokenProvider(

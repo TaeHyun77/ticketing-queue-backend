@@ -47,14 +47,8 @@ class SseEventService(
             }
         }
 
-        // 이 노드에 붙은 사용자별 SSE 연결의 취소 알림 통로 ("queueType:userId" → 연결별 sink, 같은 사용자의 여러 탭 대응)
-        // 취소는 당사자에게만 의미가 있으므로 공유 StateFlow로 전원을 깨우지 않는다 — 2만 연결·초당 취소 20건에서
-        // 취소 브로드캐스트의 코루틴 재개가 승격 팬아웃의 약 60배였다
         private val cancelSinks = ConcurrentHashMap<String, MutableSet<Sinks.Many<Unit>>>()
 
-        // 승격 이벤트는 sink에 반영한다. 절대 커서(admittedThrough)가 단조 증가하므로 연속 promote는
-        // 항상 서로 다른 값이 되어 conflation 억제가 발생하지 않고, 설령 유실돼도 최신 절대 커서로 순번이 복원된다.
-        // 취소 이벤트는 해당 사용자의 연결이 이 노드에 있을 때만 그 연결에 전달한다 (다른 노드의 연결은 그 노드가 Pub/Sub로 받아 처리)
         fun emit(payload: QueueChangePayload) {
             if (payload.event == EVENT_CANCEL) {
                 payload.ids.forEach { userId ->
@@ -81,13 +75,10 @@ class SseEventService(
     ): Flux<ServerSentEvent<String>> {
         val initial = QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptySet())
         val sink = getSink(queueType)
-        // StateFlow는 연결할 때 마지막 이벤트를 다시 전달한다. 자리를 회수당해 다시 등록한 사람이 지난 승격을
-        // 자기 차례로 받지 않도록, 연결하기 전의 이벤트는 건너뛴다. 그때까지의 상태는 init이 알려 준다
+        // 연결하기 전의 마지막 이벤트는 건너뛴다. 다시 등록한 사람이 지난 입장 알림을 자기 차례로 받지 않게 하기 위해서다
         val lastEvent = sink.value
         val cancelSink = Sinks.many().unicast().onBackpressureBuffer<Unit>()
 
-        // merge는 구독자마다 채널을 만들어 이벤트마다 채널 송수신·코루틴 재개 비용이 붙는다 (2만 연결 JFR에서 CPU의 약 20%).
-        // StateFlow는 완료되지 않으므로 init을 앞에 붙이는 onStart로 충분하다 — init이 항상 첫 이벤트로 나간다
         val shared = sink
             .onStart { emit(initial) }
             .filter { it !== lastEvent && (it.event == EVENT_INIT || it.event == EVENT_PROMOTE) }
@@ -97,8 +88,6 @@ class SseEventService(
             // 오류로 끝나면 아래의 취소 알림도 끝내야 연결이 닫힌다
             .doOnComplete { cancelSink.tryEmitComplete() }
 
-        // 취소 알림만 연결별 sink로 받아 합친다. Reactor merge는 한쪽만 방출할 때 큐 없이 바로 내려보내므로
-        // 승격 이벤트 경로에 연결별 채널 비용이 다시 생기지 않는다
         val key = "$queueType:$userId"
         val cancelled = cancelSink.asFlux().map { sse("cancelled", CancelledSseEvent(userId)) }
 
