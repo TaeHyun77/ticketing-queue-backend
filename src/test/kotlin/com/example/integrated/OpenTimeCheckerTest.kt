@@ -41,6 +41,16 @@ class OpenTimeCheckerTest {
     }
 
     @Test
+    @DisplayName("공연 ID가 빠진 항목 - 0번 공연으로 등록하지 않고 나머지 공연만 등록 가능")
+    fun `공연 ID가 없는 응답`() = runBlocking {
+        receive("""[{"openAtMs": null}, {"performanceId": null, "openAtMs": null}, {"performanceId": 1, "openAtMs": null}]""")
+
+        assertDoesNotThrow { checker.validateOpen("performance_1") }
+        assertEquals(ErrorCode.NOT_EXIST_PERFORMANCE, rejectedCode("performance_0"))
+        assertEquals(ErrorCode.NOT_EXIST_PERFORMANCE, rejectedCode("performance_null"))
+    }
+
+    @Test
     @DisplayName("예약 서버가 멈춤 - 마지막으로 받은 오픈 시각으로 계속 등록")
     fun `예약 서버 장애`() = runBlocking {
         receive("""[{"performanceId": 1, "openAtMs": null}]""")

@@ -44,14 +44,14 @@ class OpenTimeChecker(
         if (!checkEnabled) return
 
         try {
-            openTimes = webClient.get()
+            val received = webClient.get()
                 .uri("/reserve/performance/get/open-times")
                 .retrieve()
                 .bodyToFlux<PerformanceOpenTimeResDto>()
                 .collectList()
                 .timeout(REQUEST_TIMEOUT)
                 .awaitSingle()
-                .associate { "performance_${it.performanceId}" to (it.openAtMs ?: NO_LIMIT) }
+            openTimes = toOpenTimes(received)
         } catch (e: WebClientException) {
             logRefreshFailure(e)
         } catch (e: TimeoutException) {
@@ -70,6 +70,15 @@ class OpenTimeChecker(
         if (System.currentTimeMillis() < openAtMs) {
             throw ReserveException(HttpStatus.CONFLICT, ErrorCode.RESERVATION_NOT_OPEN)
         }
+    }
+
+    // 공연 ID가 빠진 항목은 어느 공연인지 알 수 없어 제외한다. 그 공연은 등록이 거절되므로 원인을 찾을 수 있게 로그를 남긴다
+    private fun toOpenTimes(received: List<PerformanceOpenTimeResDto>): Map<String, Long> {
+        val (identified, unidentified) = received.partition { it.performanceId != null }
+        if (unidentified.isNotEmpty()) {
+            log.warn { "공연 ID가 없는 오픈 시각 ${unidentified.size}건 제외" }
+        }
+        return identified.associate { "performance_${it.performanceId}" to (it.openAtMs ?: NO_LIMIT) }
     }
 
     // 예약 서버가 잠시 멈춰도 마지막으로 받은 오픈 시각으로 등록을 계속 받는다
