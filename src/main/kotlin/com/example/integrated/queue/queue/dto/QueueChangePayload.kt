@@ -16,4 +16,13 @@ data class QueueChangePayload(
             queueType == other.queueType &&
             ids == other.ids
     }
+
+    override fun hashCode(): Int {
+        var result = admittedThrough.hashCode()
+        result = 31 * result + emitTs.hashCode()
+        result = 31 * result + queueType.hashCode()
+        result = 31 * result + event.hashCode()
+        result = 31 * result + ids.hashCode()
+        return result
+    }
 }
