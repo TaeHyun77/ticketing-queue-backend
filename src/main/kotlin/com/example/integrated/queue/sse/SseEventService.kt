@@ -1,7 +1,7 @@
 package com.example.integrated.queue.sse
 
 import com.example.integrated.queue.queue.QueueService
-import com.example.integrated.queue.queue.dto.QueueChangePayload
+import com.example.integrated.queue.queue.dto.AdmissionProgress
 import com.example.integrated.queue.sse.event.CancelledSseEvent
 import com.example.integrated.queue.sse.event.ConfirmSseEvent
 import com.example.integrated.queue.sse.event.ErrorSseEvent
@@ -10,17 +10,28 @@ import com.example.integrated.queue.sse.event.UpdateSseEvent
 import com.example.integrated.util.Loggable
 import com.example.integrated.util.isRedisUnavailable
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.annotation.PostConstruct
+import jakarta.annotation.PreDestroy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.reactor.asFlux
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.NestedExceptionUtils
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.stereotype.Service
 import reactor.core.publisher.Flux
-import reactor.core.publisher.Sinks
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
@@ -28,44 +39,58 @@ import java.util.concurrent.ConcurrentHashMap
 class SseEventService(
     private val queueService: QueueService,
     private val objectMapper: ObjectMapper,
+
+    @Value("\${queue.notify.poll-ms}")
+    private val pollMs: Long
 ): Loggable {
 
-    // queueType 별로 이벤트를 독립적으로 전달하기 위해 Flow를 분리
     companion object {
-        const val EVENT_INIT = "init"
-        const val EVENT_PROMOTE = "promote"
-        const val EVENT_CANCEL = "cancel"
-        const val EVENT_NONE = "none"
-
         private val RECONNECT_DELAY = Duration.ofSeconds(3)
+    }
 
-        private val sinks = ConcurrentHashMap<String, MutableStateFlow<QueueChangePayload>>()
+    private val progresses = ConcurrentHashMap<String, MutableStateFlow<AdmissionProgress>>()
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-        fun getSink(queueType: String): MutableStateFlow<QueueChangePayload> {
-            return sinks.computeIfAbsent(queueType) {
-                MutableStateFlow(QueueChangePayload(queueType, EVENT_NONE, emptySet()))
-            }
-        }
+    // 누가 입장했는지 서버끼리 알리지 않고, 서버마다 몇 번까지 입장했는지 읽는다.
+    // 장애로 몇 번 읽지 못해도 다음에 읽은 번호에 그동안의 입장이 모두 들어 있어 놓치는 사람이 없다
+    @PostConstruct
+    fun startPolling() {
+        scope.launch {
+            var failing = false
 
-        private val cancelSinks = ConcurrentHashMap<String, MutableSet<Sinks.Many<Unit>>>()
-
-        fun emit(payload: QueueChangePayload) {
-            if (payload.event == EVENT_CANCEL) {
-                payload.ids.forEach { userId ->
-                    cancelSinks["${payload.queueType}:$userId"]?.forEach { it.tryEmitNext(Unit) }
+            while (true) {
+                try {
+                    refreshProgresses()
+                    failing = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 읽는 간격이 짧아, 장애가 이어지는 동안에는 처음 한 번만 남긴다
+                    if (!failing) logPollingFailure(e)
+                    failing = true
                 }
-                return
+                delay(pollMs)
             }
-            getSink(payload.queueType).value = payload
         }
+    }
 
-        private fun registerCancelSink(key: String, sink: Sinks.Many<Unit>) {
-            // compute 는 키 단위로 원자적이라, 마지막 연결 해제와 새 연결 등록이 겹쳐도 sink가 맵에서 빠지지 않는다
-            cancelSinks.compute(key) { _, set -> (set ?: ConcurrentHashMap.newKeySet()).also { it.add(sink) } }
+    @PreDestroy
+    fun stopPolling() = scope.cancel()
+
+    private suspend fun refreshProgresses() {
+        for ((queueType, progress) in progresses) {
+            // 기다리는 사람이 없는 공연은 읽지 않는다
+            if (progress.subscriptionCount.value > 0) {
+                progress.value = queueService.getAdmissionProgress(queueType)
+            }
         }
+    }
 
-        private fun unregisterCancelSink(key: String, sink: Sinks.Many<Unit>) {
-            cancelSinks.computeIfPresent(key) { _, set -> set.remove(sink); if (set.isEmpty()) null else set }
+    private fun logPollingFailure(e: Exception) {
+        if (isRedisUnavailable(e)) {
+            log.warn { "입장 번호 조회 실패, 복구될 때까지 다시 시도 : ${NestedExceptionUtils.getMostSpecificCause(e).message}" }
+        } else {
+            log.error(e) { "입장 번호 조회 중 에러" }
         }
     }
 
@@ -73,62 +98,37 @@ class SseEventService(
         queueType: String,
         userId: String
     ): Flux<ServerSentEvent<String>> {
-        val initial = QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptySet())
-        val sink = getSink(queueType)
-        // 연결하기 전의 마지막 이벤트는 건너뛴다. 다시 등록한 사람이 지난 입장 알림을 자기 차례로 받지 않게 하기 위해서다
-        val lastEvent = sink.value
-        val cancelSink = Sinks.many().unicast().onBackpressureBuffer<Unit>()
+        val progress = progresses.computeIfAbsent(queueType) { MutableStateFlow(AdmissionProgress(0, 0)) }
 
-        val shared = sink
-            .onStart { emit(initial) }
-            .filter { it !== lastEvent && (it.event == EVENT_INIT || it.event == EVENT_PROMOTE) }
-            .map { buildSseEvent(queueType, userId, it) }
+        return flow {
+            var lastChecked: AdmissionProgress? = null
+
+            while (true) {
+                val position = queueService.findWaitPosition(queueType, userId) ?: break
+                emit(sse("update", UpdateSseEvent(position.rank, position.admittedThrough)))
+
+                // 내 번호가 지날 때까지 순번만 알리고, 지나면 실제 상태를 다시 확인한다.
+                // 장애 전환으로 옛 상태가 돌아오면 번호가 지났어도 대기열에 남아 있을 수 있다.
+                // 이때 쉬지 않고 조회하지 않도록 이미 확인한 값은 건너뛴다
+                lastChecked = progress
+                    .filter { it != lastChecked }
+                    .onEach {
+                        if (it.lastSeq < position.seq && it.admittedThrough > position.admittedThrough) {
+                            emit(sse("moved", MovedSseEvent(it.admittedThrough, System.currentTimeMillis())))
+                        }
+                    }
+                    .first { it.lastSeq >= position.seq }
+            }
+
+            // 대기열과 참가열은 스크립트가 한 번에 옮기므로, 둘 다 없으면 취소했거나 자리를 잃은 것이다
+            val entered = !queueService.isAllowTokenExpired(queueType, userId)
+            emit(if (entered) sse("confirmed", ConfirmSseEvent(userId)) else sse("cancelled", CancelledSseEvent(userId)))
+
+            // 연결은 화면이 닫는다. 서버가 먼저 닫으면 EventSource가 다시 연결한다
+            awaitCancellation()
+        }
             .catch { e -> emit(buildClosingEvent(e)) }
             .asFlux()
-            // 오류로 끝나면 아래의 취소 알림도 끝내야 연결이 닫힌다
-            .doOnComplete { cancelSink.tryEmitComplete() }
-
-        val key = "$queueType:$userId"
-        val cancelled = cancelSink.asFlux().map { sse("cancelled", CancelledSseEvent(userId)) }
-
-        return Flux.merge(shared, cancelled)
-            .doOnSubscribe { registerCancelSink(key, cancelSink) }
-            .doFinally { unregisterCancelSink(key, cancelSink) }
-    }
-
-    private suspend fun buildSseEvent(
-        queueType: String,
-        userId: String,
-        payload: QueueChangePayload,
-    ): ServerSentEvent<String> {
-        // 본인 승격 : ZRANK 없이 confirmed 즉시 송신
-        if (payload.event == EVENT_PROMOTE && userId in payload.ids) {
-            return sse("confirmed", ConfirmSseEvent(userId))
-        }
-
-        // promote 팬아웃(본인 미포함) : 구독자별 rank를 계산하지 않고 절대 커서만 전송
-        if (payload.event == EVENT_PROMOTE) {
-            return sse("moved", MovedSseEvent(payload.admittedThrough, payload.emitTs))
-        }
-
-        // init : 접속자 본인의 현재 rank 1회 조회 (연결당 1회, 팬아웃 아님)
-        val rank = queueService.getWaitQueueRank(queueType, userId)
-
-        if (rank > 0) {
-            // 앵커용 절대 커서를 rank 다음에 읽습니다.
-            val admittedThrough = queueService.getAdmittedThrough(queueType)
-            return sse("update", UpdateSseEvent(rank, admittedThrough))
-        }
-
-        // 대기열에 없으면 참가열 확인 (Lua 원자성으로 둘 중 하나에 반드시 존재해야 정상)
-        val isInAllowQueue = !queueService.isAllowTokenExpired(queueType, userId)
-
-        return if (isInAllowQueue) {
-            sse("confirmed", ConfirmSseEvent(userId))
-        } else {
-            // 대기열/참가열 모두 없음 → 취소 또는 토큰 만료
-            sse("cancelled", CancelledSseEvent(userId))
-        }
     }
 
     // 오류가 났을 때 마지막으로 보내고 연결을 닫는 이벤트

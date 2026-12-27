@@ -1,17 +1,13 @@
 package com.example.integrated.queue.queue.scheduler
 
-import com.example.integrated.queue.queue.dto.QueueChangePayload
-import com.example.integrated.redis.pubsub.RedisPublisher
 import com.example.integrated.util.ACTIVE_QUEUE_KEY
 import com.example.integrated.util.ADMISSION_QUOTA_KEY
 import com.example.integrated.util.ADMITTED_COUNTER_KEY_PREFIX
+import com.example.integrated.util.ADMITTED_SEQ_KEY_PREFIX
 import com.example.integrated.util.ALLOW_QUEUE
-import com.example.integrated.util.CHANNEL_NAME
 import com.example.integrated.util.UNCONFIRMED_QUEUE
 import com.example.integrated.util.WAIT_QUEUE
 import com.example.integrated.util.Loggable
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.reactor.awaitSingle
 import org.springframework.beans.factory.annotation.Value
@@ -35,8 +31,6 @@ class QueueSchedulerService(
         private val confirmTtlMs: Long,
 
         private val reactiveRedisTemplate: ReactiveRedisTemplate<String, String>,
-        private val redisPublisher: RedisPublisher,
-        private val objectMapper: ObjectMapper,
         meterRegistry: MeterRegistry
 ) : Loggable {
 
@@ -51,9 +45,9 @@ class QueueSchedulerService(
                 Long::class.java
         )
 
-        private val SCHEDULE_PROMOTE_SCRIPT: RedisScript<String> = RedisScript.of(
+        private val SCHEDULE_PROMOTE_SCRIPT: RedisScript<Long> = RedisScript.of(
                 ClassPathResource("scripts/schedule-promote.lua"),
-                String::class.java
+                Long::class.java
         )
 
         private val CANCEL_USER_SCRIPT: RedisScript<String> = RedisScript.of(
@@ -70,8 +64,6 @@ class QueueSchedulerService(
                 ClassPathResource("scripts/confirm-admission.lua"),
                 List::class.java
         )
-
-        const val EVENT_PROMOTE = "promote"
     }
 
     private val admittedCounter = meterRegistry.counter("queue.admission.admitted")
@@ -99,7 +91,8 @@ class QueueSchedulerService(
                 ACTIVE_QUEUE_KEY,
                 "$ADMITTED_COUNTER_KEY_PREFIX$queueType",
                 ADMISSION_QUOTA_KEY,
-                "$queueType$UNCONFIRMED_QUEUE"
+                "$queueType$UNCONFIRMED_QUEUE",
+                "$ADMITTED_SEQ_KEY_PREFIX$queueType"
         )
 
         // 만료 시각(expireAt)은 Lua 내부에서 마스터 시계(redis TIME)로 계산한다. 앱은 TTL만 전달
@@ -110,28 +103,15 @@ class QueueSchedulerService(
                 confirmTtlMs.toString()
         )
 
-        val raw = reactiveRedisTemplate.execute(SCHEDULE_PROMOTE_SCRIPT, keys, args)
+        val count = reactiveRedisTemplate.execute(SCHEDULE_PROMOTE_SCRIPT, keys, args)
                 .next()
                 .awaitSingle()
 
-        val result = objectMapper.readValue<PromoteResult>(raw)
-
-        if (result.count > 0) {
-            admittedCounter.increment(result.count.toDouble())
-
-            val payload = objectMapper.writeValueAsString(
-                    QueueChangePayload(
-                            queueType = queueType,
-                            event = EVENT_PROMOTE,
-                            ids = result.ids.toSet(),
-                            admittedThrough = result.admittedThrough,
-                            emitTs = System.currentTimeMillis()
-                    )
-            )
-            redisPublisher.publish(CHANNEL_NAME, payload)
+        if (count > 0) {
+            admittedCounter.increment(count.toDouble())
         }
 
-        return result.count
+        return count
     }
 
     suspend fun enqueueOrAllow(
@@ -208,6 +188,4 @@ class QueueSchedulerService(
                 .next()
                 .awaitSingle()
     }
-
-    private data class PromoteResult(val count: Long, val ids: List<String>, val admittedThrough: Long = 0)
 }

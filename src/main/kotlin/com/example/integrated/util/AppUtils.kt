@@ -11,11 +11,11 @@ const val ALLOW_QUEUE: String = ":user-queue:allow"
 
 const val UNCONFIRMED_QUEUE: String = ":user-queue:unconfirmed"
 
-const val CHANNEL_NAME = "queueing_system"
 const val ACTIVE_QUEUE_KEY = "active-allow-queue"
 const val SCHEDULING_KEY = "scheduling-key"
 
 const val ADMITTED_COUNTER_KEY_PREFIX = "queue:admitted:"
+const val ADMITTED_SEQ_KEY_PREFIX = "queue:admitted-seq:"
 
 const val ADMISSION_QUOTA_KEY = "queue:admission-quota"
 

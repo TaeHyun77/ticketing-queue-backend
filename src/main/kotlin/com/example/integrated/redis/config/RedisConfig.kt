@@ -2,6 +2,7 @@ package com.example.integrated.redis.config
 
 import com.example.integrated.util.Loggable
 import io.lettuce.core.ClientOptions
+import io.lettuce.core.ReadFrom
 import io.lettuce.core.SocketOptions
 import io.lettuce.core.TimeoutOptions
 import io.lettuce.core.resource.ClientResources
@@ -10,12 +11,10 @@ import io.lettuce.core.resource.Delay
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory
 import org.springframework.data.redis.connection.RedisSentinelConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.ReactiveRedisTemplate
-import org.springframework.data.redis.listener.ReactiveRedisMessageListenerContainer
 import org.springframework.data.redis.serializer.RedisSerializationContext
 import org.springframework.data.redis.serializer.StringRedisSerializer
 import java.time.Duration
@@ -32,8 +31,7 @@ class RedisConfig(
         private val MAX_RECONNECT_DELAY = Duration.ofSeconds(1)
     }
 
-    // 재시도 간격은 기본값이면 30초까지 늘어나, Redis가 오래 죽었다 돌아오면 서버마다 다시 연결되는 시각이 벌어진다.
-    // 먼저 연결된 서버가 보낸 입장 알림을 나머지 서버가 놓치지 않도록 상한을 짧게 둔다
+    // 재시도 간격은 기본값이면 30초까지 늘어나, Redis가 오래 죽었다 돌아오면 그만큼 늦게 다시 연결된다
     @Bean(destroyMethod = "shutdown")
     fun clientResources(): ClientResources =
         DefaultClientResources.builder()
@@ -51,6 +49,10 @@ class RedisConfig(
 
         val clientConfig = LettuceClientConfiguration.builder()
             .clientResources(clientResources())
+            // 마스터에서만 읽는다는 뜻이지만, Sentinel의 전환 소식을 듣고 새 마스터로 옮겨 가게 하려고 설정한다.
+            // 없으면 연결이 끊겨야만 새 마스터를 찾아, 마스터가 멈추거나 서버째 사라졌을 때 복구되지 않는다.
+            // Pub/Sub 연결은 이 설정을 따르지 않아 옛 마스터에 남는다
+            .readFrom(ReadFrom.UPSTREAM)
             .clientOptions(
                 ClientOptions.builder()
                     .autoReconnect(true)
@@ -80,12 +82,5 @@ class RedisConfig(
             .build()
 
         return ReactiveRedisTemplate(lettuceConnectionFactory(), context)
-    }
-
-    @Bean
-    fun listenerContainer(
-        lettuceConnectionFactory: ReactiveRedisConnectionFactory
-    ): ReactiveRedisMessageListenerContainer {
-        return ReactiveRedisMessageListenerContainer(lettuceConnectionFactory)
     }
 }

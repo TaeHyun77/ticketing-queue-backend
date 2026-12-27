@@ -4,6 +4,6 @@ package com.example.integrated.queue.sse.event
 // 절대값을 전달하므로 StateFlow의 중간 이벤트 유실에도 정확성이 유지
 data class MovedSseEvent(
     val admittedThrough: Long,
-    // 승격 이벤트 발행 시각(epoch ms) - 클라이언트 측 E2E 전달 지연 측정용
+    // 서버가 이 이벤트를 보낸 시각(epoch ms) - 클라이언트 측 전달 지연 측정용
     val emitTs: Long
 )
