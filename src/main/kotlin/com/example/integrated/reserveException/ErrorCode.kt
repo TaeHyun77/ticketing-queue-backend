@@ -6,6 +6,8 @@ enum class ErrorCode (
 ){
     UNKNOWN("000_UNKNOWN", "알 수 없는 에러 발생"),
 
+    LOGIN_REQUIRED("LOGIN_REQUIRED", "로그인이 필요합니다."),
+
     NOT_EXIST_IN_HEADER_REQUEST_KEY("NOT_EXIST_IN_HEADER_REQUEST_KEY", "REQUEST_KEY가 Header에 존재하지 않습니다."),
 
     FAILED_TO_STORE_TOKEN_IN_COOKIE("FAILED_TO_STORE_TOKEN_IN_COOKIE", "쿠키에 토큰 저장 실패"),

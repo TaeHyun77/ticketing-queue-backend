@@ -41,10 +41,10 @@ dependencies {
 	// security 의존성
 	implementation("org.springframework.boot:spring-boot-starter-security")
 
-	// jwt 의존성 ( 입장 토큰을 검사할 예약 서버와 같은 버전 )
-	implementation("io.jsonwebtoken:jjwt-api:0.12.3")
-	runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.3")
-	runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.3")
+	// jwt 의존성 ( 0.12.3은 막 켠 서버가 여러 토큰을 동시에 읽으면 예외를 던지므로 낮추지 않는다 )
+	implementation("io.jsonwebtoken:jjwt-api:0.12.6")
+	runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
+	runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
 
 
 	// log 의존성

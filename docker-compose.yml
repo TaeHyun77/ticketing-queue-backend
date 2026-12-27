@@ -16,6 +16,8 @@ services:
       - SERVER_NAME=queueing01
       # 입장 토큰 서명 키. .env 파일이나 셸 환경변수로 넣는다 ( 생성: openssl rand -base64 32 )
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      # 로그인 토큰 서명 키. 예약 서버와 같은 값이어야 한다
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET 필요}
       # 예매 오픈 시각을 가져올 예약 서버
       - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
@@ -57,6 +59,7 @@ services:
     environment:
       - SERVER_NAME=queueing02
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET 필요}
       - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제
@@ -97,6 +100,7 @@ services:
     environment:
       - SERVER_NAME=queueing03
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET 필요}
       - RESERVE_SERVER_URL=${RESERVE_SERVER_URL:-http://reserve:8080}
       - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100
       # 부하 테스트 중 register/promote INFO 로그가 디스크를 채우고 I/O 오버헤드를 유발하므로 WARN으로 억제

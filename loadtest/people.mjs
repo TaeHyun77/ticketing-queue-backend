@@ -77,7 +77,7 @@ function call(name, method, path, { headers = {}, body } = {}) {
 }
 
 // 순번을 기다리다가 입장 알림을 받으면 끝난다. 연결이 끊기면 브라우저처럼 3초 뒤 다시 연결한다
-function waitForTurn(userId) {
+function waitForTurn(headers) {
     return new Promise((resolve) => {
         const connect = () => {
             let closed = false;
@@ -89,7 +89,7 @@ function waitForTurn(userId) {
             };
             const req = http.get({
                 ...SERVER, agent: false,
-                path: `/queue/stream?${new URLSearchParams({ queueType: QUEUE_TYPE, userId })}`,
+                path: `/queue/stream?${new URLSearchParams({ queueType: QUEUE_TYPE })}`, headers,
             }, (res) => {
                 let buffer = '';
                 res.setEncoding('utf8');
@@ -192,13 +192,13 @@ async function live(index) {
 
         let queueToken;
         if (MODE === 'queue') {
-            const body = { queueType: QUEUE_TYPE, userId };
-            await must('대기열 등록', 'POST', '/queue/register', { body });
-            if (!await waitForTurn(userId)) throw new Leave('대기열에서 빠짐');
+            const body = { queueType: QUEUE_TYPE };
+            await must('대기열 등록', 'POST', '/queue/register', { body, headers: auth });
+            if (!await waitForTurn(auth)) throw new Leave('대기열에서 빠짐');
             me.enteredAt = Date.now() - T0;
-            const { headers } = await must('입장 토큰', 'GET', `/queue/create/cookie?${new URLSearchParams(body)}`);
+            const { headers } = await must('입장 토큰', 'GET', `/queue/create/cookie?${new URLSearchParams(body)}`, { headers: auth });
             queueToken = headers['set-cookie'][0].split(';')[0].split('=').slice(1).join('=');
-            await must('토큰 확인', 'POST', '/queue/isValidateToken', { body, headers: { 'X-Queue-Token': queueToken } });
+            await must('토큰 확인', 'POST', '/queue/isValidateToken', { body, headers: { ...auth, 'X-Queue-Token': queueToken } });
         } else {
             if (MODE === 'gate') await passGate();
             me.enteredAt = Date.now() - T0;
@@ -226,7 +226,7 @@ async function live(index) {
     if (me.enteredAt === undefined) return;
     me.leftAt = Date.now() - T0;
     if (MODE === 'gate') gate.inside--;
-    if (MODE === 'queue') await call('자리 반납', 'POST', '/queue/cancel', { body: { queueType: QUEUE_TYPE, userId } });
+    if (MODE === 'queue') await call('자리 반납', 'POST', '/queue/cancel', { body: { queueType: QUEUE_TYPE }, headers: auth });
 }
 
 // 구역을 골라 빈 좌석을 보고 고민한 뒤 선점한다. 그 사이 남이 가져갔으면(409) 다시 고른다

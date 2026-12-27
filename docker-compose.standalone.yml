@@ -21,6 +21,8 @@ services:
       - SERVER_NAME=standalone
       # 입장 토큰 서명 키. .env 파일이나 셸 환경변수로 넣는다 ( 생성: openssl rand -base64 32 )
       - QUEUE_TOKEN_SECRET=${QUEUE_TOKEN_SECRET:?QUEUE_TOKEN_SECRET 필요}
+      # 로그인 토큰 서명 키. 예약 서버와 같은 값이어야 한다
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET 필요}
       # 예약 서버 없이 대기열만 측정하는 구성이므로 오픈 시각을 확인하지 않는다
       - QUEUE_OPEN_TIME_CHECK_ENABLED=false
       - JAVA_OPTS=-Xms3g -Xmx3g -XX:+UseG1GC -XX:MaxGCPauseMillis=100
