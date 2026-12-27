@@ -68,10 +68,12 @@ services:
       - integrated-net
 
   # --- Redis Master-Slave + Sentinel ---
+  # restart: 죽은 노드가 돌아와야 다음 장애도 버틴다. Docker를 켤 때마다 함께 뜨지 않도록 unless-stopped 대신 on-failure를 쓴다
   redis-master:
     image: "bitnami/redis:latest"
     hostname: redis-master
     container_name: queue-redis-master
+    restart: on-failure
     cpuset: "6"
     cpus: 1.0
     mem_limit: 1g
@@ -100,6 +102,7 @@ services:
     image: "bitnami/redis:latest"
     hostname: redis-slave01
     container_name: queue-redis-slave01
+    restart: on-failure
     cpuset: "6"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -127,6 +130,7 @@ services:
     image: "bitnami/redis:latest"
     hostname: redis-slave02
     container_name: queue-redis-slave02
+    restart: on-failure
     cpuset: "6"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -154,6 +158,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel01
     container_name: queue-redis-sentinel01
+    restart: on-failure
     cpuset: "6"
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
@@ -186,6 +191,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel02
     container_name: queue-redis-sentinel02
+    restart: on-failure
     cpuset: "6"
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
@@ -218,6 +224,7 @@ services:
     image: 'bitnami/redis-sentinel:latest'
     hostname: redis-sentinel03
     container_name: queue-redis-sentinel03
+    restart: on-failure
     cpuset: "6"
     healthcheck:
       test: ["CMD", "redis-cli", "-p", "26379", "ping"]
