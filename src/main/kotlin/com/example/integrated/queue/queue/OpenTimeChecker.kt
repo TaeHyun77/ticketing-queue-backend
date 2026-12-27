@@ -1,6 +1,6 @@
 package com.example.integrated.queue.queue
 
-import com.example.integrated.queue.queue.dto.PerformanceOpenTime
+import com.example.integrated.queue.queue.dto.PerformanceOpenTimeResDto
 import com.example.integrated.reserveException.ErrorCode
 import com.example.integrated.reserveException.ReserveException
 import com.example.integrated.util.Loggable
@@ -47,7 +47,7 @@ class OpenTimeChecker(
             openTimes = webClient.get()
                 .uri("/reserve/performance/get/open-times")
                 .retrieve()
-                .bodyToFlux<PerformanceOpenTime>()
+                .bodyToFlux<PerformanceOpenTimeResDto>()
                 .collectList()
                 .timeout(REQUEST_TIMEOUT)
                 .awaitSingle()
