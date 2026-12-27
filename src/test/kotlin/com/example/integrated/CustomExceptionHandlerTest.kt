@@ -2,12 +2,15 @@ package com.example.integrated
 
 import com.example.integrated.reserveException.CustomExceptionHandler
 import com.example.integrated.reserveException.ErrorCode
+import com.example.integrated.reserveException.ErrorCodeDto
+import com.example.integrated.reserveException.ReserveException
 import io.lettuce.core.RedisCommandExecutionException
 import io.lettuce.core.RedisException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.data.redis.RedisSystemException
+import org.springframework.http.HttpStatus
 
 /* failover 장애 주입 실험에서 실측한 예외 체인 그대로 검증한다.
  * - NOREPLICAS : 레플리카 pause 시 min-replicas-to-write 발동 (500으로 새던 케이스)
@@ -18,6 +21,19 @@ import org.springframework.data.redis.RedisSystemException
 class CustomExceptionHandlerTest {
 
     private val handler = CustomExceptionHandler()
+
+    @Test
+    fun `업무 예외는 지정한 상태 코드와 에러 코드, 세부 내용을 반환한다`() {
+        val response = handler.handleReserveException(
+            ReserveException(HttpStatus.NOT_FOUND, ErrorCode.NOT_EXIST_PERFORMANCE, "세부 내용")
+        )
+
+        assertEquals(404, response.statusCode.value())
+        assertEquals(
+            ErrorCodeDto("NOT_EXIST_PERFORMANCE", "공연 정보를 찾을 수 없습니다.", "세부 내용"),
+            response.body
+        )
+    }
 
     @Test
     fun `NOREPLICAS 실행 오류는 503과 Retry-After를 반환한다`() {

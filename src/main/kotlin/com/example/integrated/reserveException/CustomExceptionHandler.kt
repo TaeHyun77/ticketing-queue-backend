@@ -16,7 +16,7 @@ class CustomExceptionHandler : Loggable {
 
     @ExceptionHandler(ReserveException::class)
     fun handleReserveException(ex: ReserveException): ResponseEntity<ErrorCodeDto> =
-        ErrorCodeDto.Companion.toException(ex)
+        ResponseEntity.status(ex.status).body(ErrorCodeDto.from(ex))
 
     @ExceptionHandler(
         RedisCommandTimeoutException::class,
@@ -41,17 +41,9 @@ class CustomExceptionHandler : Loggable {
         return redisUnavailableResponse()
     }
 
-    private fun redisUnavailableResponse(): ResponseEntity<ErrorCodeDto> {
-        val errorCode = ErrorCode.REDIS_UNAVAILABLE
-        return ResponseEntity
+    private fun redisUnavailableResponse(): ResponseEntity<ErrorCodeDto> =
+        ResponseEntity
             .status(HttpStatus.SERVICE_UNAVAILABLE)
             .header("Retry-After", "3")
-            .body(
-                ErrorCodeDto(
-                    code = errorCode.errorCode,
-                    message = errorCode.message,
-                    detail = null
-                )
-            )
-    }
+            .body(ErrorCodeDto.from(ErrorCode.REDIS_UNAVAILABLE))
 }

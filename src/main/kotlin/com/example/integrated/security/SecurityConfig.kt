@@ -48,10 +48,7 @@ class SecurityConfig(
 
     // 보안 필터에서 거절한 요청은 CustomExceptionHandler를 거치지 않으므로 같은 형식의 응답을 직접 쓴다
     private fun respondLoginRequired(exchange: ServerWebExchange): Mono<Void> {
-        val errorCode = ErrorCode.LOGIN_REQUIRED
-        val body = objectMapper.writeValueAsBytes(
-            ErrorCodeDto(code = errorCode.errorCode, message = errorCode.message, detail = null)
-        )
+        val body = objectMapper.writeValueAsBytes(ErrorCodeDto.from(ErrorCode.LOGIN_REQUIRED))
 
         val response = exchange.response
         response.statusCode = HttpStatus.UNAUTHORIZED
