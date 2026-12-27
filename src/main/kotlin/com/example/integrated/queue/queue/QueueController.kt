@@ -3,6 +3,7 @@ package com.example.integrated.queue.queue
 import com.example.integrated.queue.queue.dto.QueueReqDto
 import com.example.integrated.queue.queue.dto.RegisterResult
 import com.example.integrated.util.Loggable
+import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseEntity
 import org.springframework.http.server.reactive.ServerHttpResponse
@@ -20,7 +21,7 @@ class QueueController (
     // 대기열에 사용자 등록, wait/allow 진입 여부는 응답 enum으로 노출
     @PostMapping("/register")
     suspend fun registerUser(
-        @RequestBody request: QueueReqDto,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): RegisterResult {
         val queueType = request.queueType
@@ -42,7 +43,7 @@ class QueueController (
     // 주소는 nginx 로그에 남으므로 토큰은 헤더로 받는다
     @PostMapping("/isValidateToken")
     suspend fun isAccessTokenValid(
-        @RequestBody request: QueueReqDto,
+        @Valid @RequestBody request: QueueReqDto,
         @RequestHeader("X-Queue-Token") token: String,
         @AuthenticationPrincipal userId: String
     ): Boolean =
@@ -51,7 +52,7 @@ class QueueController (
     // 대기열 or 참가열 등록 취소
     @PostMapping("/cancel")
     suspend fun cancelReserve(
-        @RequestBody request: QueueReqDto,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): Boolean =
         queueService.cancelUser(request.queueType, userId)
@@ -59,7 +60,7 @@ class QueueController (
     // 새로고침 시 대기열 순번을 맨 뒤로 밀기 ( 대기열에 없으면 false, no-op )
     @PostMapping("/move-to-tail")
     suspend fun moveToTail(
-        @RequestBody request: QueueReqDto,
+        @Valid @RequestBody request: QueueReqDto,
         @AuthenticationPrincipal userId: String,
     ): Boolean =
         queueService.moveToWaitQueueTail(request.queueType, userId)

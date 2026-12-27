@@ -23,6 +23,9 @@ dependencies {
 	// webflux
 	implementation("org.springframework.boot:spring-boot-starter-webflux")
 
+	// 요청 DTO 검증
+	implementation("org.springframework.boot:spring-boot-starter-validation")
+
 	// kotlin
 	implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
 	implementation("io.projectreactor.kotlin:reactor-kotlin-extensions")
