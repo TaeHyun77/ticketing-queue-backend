@@ -1,6 +1,6 @@
 package com.example.integrated.queue.service
 
-import com.example.integrated.queue.repository.ADMISSION_QUOTA_KEY
+import com.example.integrated.queue.repository.QueueKeys
 import com.example.integrated.queue.repository.QueueRepository
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -10,7 +10,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.mock
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.testcontainers.containers.GenericContainer
@@ -34,11 +33,8 @@ class AdmissionNotificationTest {
         )
     }
 
-    private val schedulerService = QueueRepository(100, 100, 60_000, 60_000, redisTemplate, SimpleMeterRegistry())
-    private val queueService = QueueService(
-        mock(OpenTimeChecker::class.java), mock(QueueTokenProvider::class.java), schedulerService, redisTemplate
-    )
-    private val queueStreamService = QueueStreamService(queueService, jacksonObjectMapper(), pollMs = 10)
+    private val queueRepository = QueueRepository(100, 100, 60_000, 60_000, redisTemplate, SimpleMeterRegistry())
+    private val queueStreamService = QueueStreamService(queueRepository, jacksonObjectMapper(), pollMs = 10)
 
     @BeforeEach
     fun setUp() {
@@ -72,7 +68,7 @@ class AdmissionNotificationTest {
         StepVerifier.create(events("user1"))
             .expectNext("""update {"rank":1,"admittedThrough":0}""")
             .then {
-                runBlocking { queueService.moveToWaitQueueTail(QUEUE, "user1") }
+                runBlocking { queueRepository.moveToTail(QUEUE, "user1") }
                 promote(2)
             }
             .expectNext("""update {"rank":2,"admittedThrough":2}""")
@@ -83,11 +79,11 @@ class AdmissionNotificationTest {
     }
 
     // 남은 입장 인원이 없으므로 모두 대기열에 들어간다
-    private suspend fun register(count: Int) = (1..count).forEach { schedulerService.enqueueOrAllow(QUEUE, "user$it") }
+    private suspend fun register(count: Int) = (1..count).forEach { queueRepository.enqueueOrAllow(QUEUE, "user$it") }
 
     private fun promote(count: Long) = runBlocking {
-        redisTemplate.opsForValue().set(ADMISSION_QUOTA_KEY, count.toString()).awaitSingle()
-        schedulerService.promoteUsers(QUEUE, count)
+        redisTemplate.opsForValue().set(QueueKeys.ADMISSION_QUOTA, count.toString()).awaitSingle()
+        queueRepository.promoteUsers(QUEUE, count)
     }
 
     private fun events(userId: String): Flux<String> =

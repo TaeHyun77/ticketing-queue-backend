@@ -2,6 +2,7 @@ package com.example.integrated.queue.service
 
 import com.example.integrated.queue.dto.AdmissionProgress
 import com.example.integrated.queue.dto.WaitPosition
+import com.example.integrated.queue.repository.QueueRepository
 import com.fasterxml.jackson.core.JsonParseException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.lettuce.core.RedisException
@@ -21,8 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 class QueueStreamServiceTest {
 
-    private val queueService = mock(QueueService::class.java)
-    private val service = QueueStreamService(queueService, jacksonObjectMapper(), pollMs = 10)
+    private val queueRepository = mock(QueueRepository::class.java)
+    private val service = QueueStreamService(queueRepository, jacksonObjectMapper(), pollMs = 10)
 
     private val userId = "user1"
 
@@ -38,7 +39,7 @@ class QueueStreamServiceTest {
     // 연결을 열어 두면 화면은 다시 연결하지 않아 복구된 뒤에도 순번을 받지 못한다
     @Test
     fun `Redis 장애 중에 연결하면 다시 연결할 시간만 알리고 연결을 닫는다`(): Unit = runBlocking {
-        given(queueService.findWaitPosition("redis_down", userId)).willThrow(redisDown)
+        given(queueRepository.findWaitPosition("redis_down", userId)).willThrow(redisDown)
 
         StepVerifier.create(service.streamQueueEvents("redis_down", userId))
             .expectNextMatches { it.retry() == Duration.ofSeconds(3) && it.event() == null && it.data() == null }
@@ -49,7 +50,7 @@ class QueueStreamServiceTest {
     // 마스터를 종료한 시험에서 실측한 예외. error 이벤트를 받은 화면은 다시 연결하지 않아 차례를 잃는다
     @Test
     fun `명령을 처리하는 중에 연결이 끊겨도 다시 연결할 시간을 알린다`(): Unit = runBlocking {
-        given(queueService.findWaitPosition("connection_reset", userId)).willAnswer { throw SocketException("Connection reset") }
+        given(queueRepository.findWaitPosition("connection_reset", userId)).willAnswer { throw SocketException("Connection reset") }
 
         StepVerifier.create(service.streamQueueEvents("connection_reset", userId))
             .expectNextMatches { it.retry() == Duration.ofSeconds(3) && it.event() == null }
@@ -61,7 +62,7 @@ class QueueStreamServiceTest {
     fun `일시 장애가 아닌 오류는 error 이벤트로 알리고 연결을 닫는다`(): Unit = runBlocking {
         for (bug in listOf(IllegalStateException("버그"), JsonParseException(null, "버그"))) {
             val queueType = bug.javaClass.simpleName
-            given(queueService.findWaitPosition(queueType, userId)).willAnswer { throw bug }
+            given(queueRepository.findWaitPosition(queueType, userId)).willAnswer { throw bug }
 
             StepVerifier.create(service.streamQueueEvents(queueType, userId))
                 .expectNextMatches { it.event() == "error" }
@@ -74,7 +75,7 @@ class QueueStreamServiceTest {
     @Test
     fun `자리를 잃고 다시 등록한 사용자에게 지난 입장 알림을 보내지 않는다`(): Unit = runBlocking {
         val queueType = "registered_again"
-        given(queueService.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 3, seq = 8, admittedThrough = 5))
+        given(queueRepository.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 3, seq = 8, admittedThrough = 5))
         progress.set(AdmissionProgress(lastSeq = 5, admittedThrough = 5))
 
         StepVerifier.create(events(queueType))
@@ -89,8 +90,8 @@ class QueueStreamServiceTest {
     @Test
     fun `순번을 읽은 직후에 입장해도 알림을 놓치지 않는다`(): Unit = runBlocking {
         val queueType = "promoted_while_connecting"
-        given(queueService.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 1, seq = 1, admittedThrough = 0), null)
-        given(queueService.isAllowTokenExpired(queueType, userId)).willReturn(false)
+        given(queueRepository.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 1, seq = 1, admittedThrough = 0), null)
+        given(queueRepository.isAdmitted(queueType, userId)).willReturn(true)
         progress.set(AdmissionProgress(lastSeq = 1, admittedThrough = 1))
 
         StepVerifier.create(events(queueType))
@@ -102,9 +103,9 @@ class QueueStreamServiceTest {
     @Test
     fun `번호를 여러 번 읽지 못해도 다시 읽은 번호 하나로 입장을 알린다`(): Unit = runBlocking {
         val queueType = "missed_numbers"
-        given(queueService.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 40, seq = 40, admittedThrough = 0), null)
-        given(queueService.isAllowTokenExpired(queueType, userId)).willReturn(false)
-        given(queueService.getAdmissionProgress(queueType))
+        given(queueRepository.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 40, seq = 40, admittedThrough = 0), null)
+        given(queueRepository.isAdmitted(queueType, userId)).willReturn(true)
+        given(queueRepository.getAdmissionProgress(queueType))
             .willThrow(redisDown, redisDown, redisDown)
             .willReturn(AdmissionProgress(lastSeq = 50, admittedThrough = 50))
         service.startPolling()
@@ -119,7 +120,7 @@ class QueueStreamServiceTest {
     @Test
     fun `번호가 지났는데 대기열에 남아 있으면 순번을 다시 알리고 되풀이해 조회하지 않는다`(): Unit = runBlocking {
         val queueType = "rolled_back"
-        given(queueService.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 2, seq = 3, admittedThrough = 3))
+        given(queueRepository.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 2, seq = 3, admittedThrough = 3))
         progress.set(AdmissionProgress(lastSeq = 3, admittedThrough = 3))
 
         StepVerifier.create(events(queueType))
@@ -127,14 +128,14 @@ class QueueStreamServiceTest {
             .expectNoEvent(Duration.ofMillis(200))
             .thenCancel()
             .verify(Duration.ofSeconds(3))
-        verify(queueService, times(2)).findWaitPosition(queueType, userId)
+        verify(queueRepository, times(2)).findWaitPosition(queueType, userId)
     }
 
     @Test
     fun `취소한 사용자의 연결은 차례가 됐을 때 취소를 알리고 닫히지 않는다`(): Unit = runBlocking {
         val queueType = "cancelled"
-        given(queueService.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 5, seq = 15, admittedThrough = 10), null)
-        given(queueService.isAllowTokenExpired(queueType, userId)).willReturn(true)
+        given(queueRepository.findWaitPosition(queueType, userId)).willReturn(WaitPosition(rank = 5, seq = 15, admittedThrough = 10), null)
+        given(queueRepository.isAdmitted(queueType, userId)).willReturn(false)
         progress.set(AdmissionProgress(lastSeq = 11, admittedThrough = 11))
 
         StepVerifier.create(events(queueType))
@@ -147,7 +148,7 @@ class QueueStreamServiceTest {
     }
 
     private suspend fun events(queueType: String): Flux<String> {
-        given(queueService.getAdmissionProgress(queueType)).willAnswer { progress.get() }
+        given(queueRepository.getAdmissionProgress(queueType)).willAnswer { progress.get() }
         service.startPolling()
         return service.streamQueueEvents(queueType, userId).map { it.event() }
     }

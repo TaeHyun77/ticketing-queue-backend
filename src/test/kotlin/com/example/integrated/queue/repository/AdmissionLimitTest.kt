@@ -223,7 +223,7 @@ class AdmissionLimitTest {
         queueRepository = QueueRepository(
             capacity, perInterval, ttlMs, confirmTtlMs, redisTemplate, meterRegistry
         )
-        scheduler = QueueScheduler(INTERVAL_MS, queueRepository, RedisLeaseLock(redisTemplate), redisTemplate)
+        scheduler = QueueScheduler(INTERVAL_MS, queueRepository, RedisLeaseLock(redisTemplate))
         nextInterval()
     }
 
@@ -236,11 +236,11 @@ class AdmissionLimitTest {
     private suspend fun register(queueType: String, userId: String): Long = queueRepository.enqueueOrAllow(queueType, userId)
 
     private suspend fun admittedUsers(queueType: String): Set<String> =
-        redisTemplate.opsForZSet().range("$queueType$ALLOW_QUEUE", Range.unbounded()).collectList().awaitSingle().toSet()
+        redisTemplate.opsForZSet().range(QueueKeys.allowQueue(queueType), Range.unbounded()).collectList().awaitSingle().toSet()
 
     // 점수는 만료 시각이므로 모두 같은 시간만큼 뒤로 밀린 입장 시각과 같다
     private suspend fun admittedTimes(queueType: String): List<Long> =
-        redisTemplate.opsForZSet().rangeWithScores("$queueType$ALLOW_QUEUE", Range.unbounded())
+        redisTemplate.opsForZSet().rangeWithScores(QueueKeys.allowQueue(queueType), Range.unbounded())
             .map { it.score!!.toLong() }.collectList().awaitSingle()
 
     private suspend fun admittedCount(vararg queueTypes: String): Int = queueTypes.sumOf { admittedUsers(it).size }

@@ -6,6 +6,7 @@ import com.example.integrated.queue.dto.CancelledEvent
 import com.example.integrated.queue.dto.ErrorEvent
 import com.example.integrated.queue.dto.MovedEvent
 import com.example.integrated.queue.dto.UpdateEvent
+import com.example.integrated.queue.repository.QueueRepository
 import com.example.integrated.redis.isRedisUnavailable
 import com.example.integrated.util.Loggable
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -36,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 @Service
 class QueueStreamService(
-    private val queueService: QueueService,
+    private val queueRepository: QueueRepository,
     private val objectMapper: ObjectMapper,
 
     @Value("\${queue.notify.poll-ms}")
@@ -80,7 +81,7 @@ class QueueStreamService(
         for ((queueType, progress) in progresses) {
             // 기다리는 사람이 없는 공연은 읽지 않는다
             if (progress.subscriptionCount.value > 0) {
-                progress.value = queueService.getAdmissionProgress(queueType)
+                progress.value = queueRepository.getAdmissionProgress(queueType)
             }
         }
     }
@@ -103,7 +104,7 @@ class QueueStreamService(
             var lastChecked: AdmissionProgress? = null
 
             while (true) {
-                val position = queueService.findWaitPosition(queueType, userId) ?: break
+                val position = queueRepository.findWaitPosition(queueType, userId) ?: break
                 emit(sse("update", UpdateEvent(position.rank, position.admittedThrough)))
 
                 // 내 번호가 지날 때까지 순번만 알리고, 지나면 실제 상태를 다시 확인한다.
@@ -120,8 +121,8 @@ class QueueStreamService(
             }
 
             // 대기열과 참가열은 스크립트가 한 번에 옮기므로, 둘 다 없으면 취소했거나 자리를 잃은 것이다
-            val entered = !queueService.isAllowTokenExpired(queueType, userId)
-            emit(if (entered) sse("confirmed", AdmittedEvent(userId)) else sse("cancelled", CancelledEvent(userId)))
+            val admitted = queueRepository.isAdmitted(queueType, userId)
+            emit(if (admitted) sse("confirmed", AdmittedEvent(userId)) else sse("cancelled", CancelledEvent(userId)))
 
             // 연결은 화면이 닫는다. 서버가 먼저 닫으면 EventSource가 다시 연결한다
             awaitCancellation()
