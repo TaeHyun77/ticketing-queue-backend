@@ -1,7 +1,7 @@
 package com.example.integrated.security
 
-import com.example.integrated.reserveException.ErrorCode
-import com.example.integrated.reserveException.ErrorCodeDto
+import com.example.integrated.error.ErrorCode
+import com.example.integrated.error.ErrorResponse
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -47,7 +47,7 @@ class SecurityConfig(
             .apply { setServerAuthenticationConverter(loginTokenConverter) }
 
     private fun respondLoginRequired(exchange: ServerWebExchange): Mono<Void> {
-        val body = objectMapper.writeValueAsBytes(ErrorCodeDto.from(ErrorCode.LOGIN_REQUIRED))
+        val body = objectMapper.writeValueAsBytes(ErrorResponse.from(ErrorCode.LOGIN_REQUIRED))
 
         val response = exchange.response
         response.statusCode = HttpStatus.UNAUTHORIZED
