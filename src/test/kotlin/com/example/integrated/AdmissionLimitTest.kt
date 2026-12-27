@@ -6,6 +6,8 @@ import com.example.integrated.redis.RedisLockUtil
 import com.example.integrated.redis.pubsub.RedisPublisher
 import com.example.integrated.util.ALLOW_QUEUE
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -20,10 +22,11 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.utility.DockerImageName
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 입장 인원 제한 검증 ( 전체 정원, 주기당 상한, 공연 간 배분 )
+ * 입장 인원 제한 검증 ( 전체 정원, 주기당 상한, 공연 간 배분, 나타나지 않은 사람의 자리 회수 )
  * 여러 Lua 스크립트가 남은 인원 하나를 함께 차감해 지키는 규칙이므로 실제 Redis로 확인
  */
 class AdmissionLimitTest {
@@ -31,6 +34,7 @@ class AdmissionLimitTest {
     companion object {
         private const val WAITING = 0L
         private const val ENTERED = 1L
+        private const val ALREADY_ENTERED = -2L
         private const val INTERVAL_MS = 50L
 
         private val redis = GenericContainer(DockerImageName.parse("redis:7.2")).withExposedPorts(6379).apply { start() }
@@ -39,6 +43,7 @@ class AdmissionLimitTest {
         )
     }
 
+    private lateinit var meterRegistry: MeterRegistry
     private lateinit var service: QueueSchedulerService
     private lateinit var scheduler: QueueScheduler
 
@@ -142,6 +147,56 @@ class AdmissionLimitTest {
     }
 
     @Test
+    @DisplayName("자리 회수 - 확인 시간 안에 토큰을 받지 않은 사용자의 자리만 다음 대기자에게 넘어감")
+    fun `자리 회수`() = runBlocking {
+        limit(capacity = 2, perInterval = 100, confirmTtlMs = 500)
+        register("performance_1", "arrived")
+        register("performance_1", "missing")
+        repeat(3) { register("performance_1", "waiting$it") }
+        service.confirmAdmission("performance_1", "arrived")
+
+        nextInterval()
+        assertEquals(setOf("arrived", "missing"), admittedUsers("performance_1"))
+
+        delay(500)
+        nextInterval()
+        assertEquals(setOf("arrived", "waiting0"), admittedUsers("performance_1"))
+
+        // 대기열에서 승격된 사용자의 자리도 똑같이 회수하고, 회수한 뒤에는 토큰을 발급하지 않는다
+        delay(500)
+        nextInterval()
+        assertEquals(setOf("arrived", "waiting1"), admittedUsers("performance_1"))
+        assertNull(service.confirmAdmission("performance_1", "waiting0"))
+    }
+
+    @Test
+    @DisplayName("자리를 놓친 사용자의 재등록 - 회수되기 전이라도 중복으로 거절하지 않음")
+    fun `놓친 뒤 재등록`() = runBlocking {
+        limit(capacity = 10, perInterval = 10, confirmTtlMs = 200)
+        register("performance_1", "user1")
+        assertEquals(ALREADY_ENTERED, register("performance_1", "user1"))
+
+        delay(250)
+        assertEquals(ENTERED, register("performance_1", "user1"))
+    }
+
+    @Test
+    @DisplayName("입장 지표 - 바로 입장과 승격을 모두 세고, 토큰을 다시 받아도 한 번만 셈")
+    fun `입장 지표`() = runBlocking {
+        limit(capacity = 3, perInterval = 100)
+        repeat(4) { register("performance_1", "user$it") }
+
+        val firstExpireAt = service.confirmAdmission("performance_1", "user0")
+        assertEquals(firstExpireAt, service.confirmAdmission("performance_1", "user0"))
+
+        service.cancelUser("performance_1", "user1")
+        nextInterval()
+
+        assertEquals(4.0, meterRegistry.counter("queue.admission.admitted").count())
+        assertEquals(1.0, meterRegistry.counter("queue.admission.confirmed").count())
+    }
+
+    @Test
     @DisplayName("동시 등록과 승격 - 정원과 주기당 상한을 넘지 않고 모두 한 번씩만 입장")
     fun `동시 등록`() = runBlocking {
         val perInterval = 20
@@ -167,8 +222,11 @@ class AdmissionLimitTest {
     }
 
     // 정원과 상한을 정하고 첫 주기를 시작한다
-    private suspend fun limit(capacity: Long, perInterval: Long, ttlMs: Long = 60_000) {
-        service = QueueSchedulerService(capacity, perInterval, ttlMs, redisTemplate, RedisPublisher(redisTemplate), jacksonObjectMapper())
+    private suspend fun limit(capacity: Long, perInterval: Long, ttlMs: Long = 60_000, confirmTtlMs: Long = 60_000) {
+        meterRegistry = SimpleMeterRegistry()
+        service = QueueSchedulerService(
+            capacity, perInterval, ttlMs, confirmTtlMs, redisTemplate, RedisPublisher(redisTemplate), jacksonObjectMapper(), meterRegistry
+        )
         scheduler = QueueScheduler(INTERVAL_MS, service, RedisLockUtil(redisTemplate), redisTemplate)
         nextInterval()
     }

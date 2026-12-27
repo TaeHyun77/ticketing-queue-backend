@@ -80,13 +80,17 @@ class SseEventService(
         userId: String
     ): Flux<ServerSentEvent<String>> {
         val initial = QueueChangePayload(queueType = queueType, event = EVENT_INIT, ids = emptySet())
+        val sink = getSink(queueType)
+        // StateFlow는 연결할 때 마지막 이벤트를 다시 전달한다. 자리를 회수당해 다시 등록한 사람이 지난 승격을
+        // 자기 차례로 받지 않도록, 연결하기 전의 이벤트는 건너뛴다. 그때까지의 상태는 init이 알려 준다
+        val lastEvent = sink.value
         val cancelSink = Sinks.many().unicast().onBackpressureBuffer<Unit>()
 
         // merge는 구독자마다 채널을 만들어 이벤트마다 채널 송수신·코루틴 재개 비용이 붙는다 (2만 연결 JFR에서 CPU의 약 20%).
         // StateFlow는 완료되지 않으므로 init을 앞에 붙이는 onStart로 충분하다 — init이 항상 첫 이벤트로 나간다
-        val shared = getSink(queueType)
+        val shared = sink
             .onStart { emit(initial) }
-            .filter { it.event == EVENT_INIT || it.event == EVENT_PROMOTE }
+            .filter { it !== lastEvent && (it.event == EVENT_INIT || it.event == EVENT_PROMOTE) }
             .map { buildSseEvent(queueType, userId, it) }
             .catch { e -> emit(buildClosingEvent(e)) }
             .asFlux()

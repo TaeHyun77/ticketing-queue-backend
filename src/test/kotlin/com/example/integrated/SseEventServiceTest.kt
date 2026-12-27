@@ -43,6 +43,38 @@ class SseEventServiceTest {
             .verify(Duration.ofSeconds(3))
     }
 
+    // 지난 알림을 다시 받으면 화면이 토큰을 요청했다가 거절당하고, 그 뒤 진짜 차례를 받지 못한다
+    @Test
+    fun `자리를 잃고 다시 등록한 사용자에게 지난 입장 알림을 보내지 않는다`(): Unit = runBlocking {
+        val queueType = "registered_again"
+        given(queueService.getWaitQueueRank(queueType, userId)).willReturn(3L)
+        given(queueService.getAdmittedThrough(queueType)).willReturn(1L)
+        SseEventService.emit(QueueChangePayload(queueType, "promote", setOf(userId), admittedThrough = 1))
+
+        StepVerifier.create(service.streamQueueEvents(queueType, userId).map { it.event() })
+            .expectNext("update")
+            .then { SseEventService.emit(QueueChangePayload(queueType, "promote", setOf("other"), admittedThrough = 2)) }
+            .expectNext("moved")
+            .thenCancel()
+            .verify(Duration.ofSeconds(3))
+    }
+
+    // 상태를 읽는 동안 승격되면 init은 대기 순번을 알리므로, 뒤이어 승격 알림이 와야 한다
+    @Test
+    fun `연결하는 동안 온 입장 알림은 놓치지 않는다`(): Unit = runBlocking {
+        val queueType = "promoted_while_connecting"
+        given(queueService.getWaitQueueRank(queueType, userId)).willAnswer {
+            SseEventService.emit(QueueChangePayload(queueType, "promote", setOf(userId), admittedThrough = 1))
+            1L
+        }
+        given(queueService.getAdmittedThrough(queueType)).willReturn(0L)
+
+        StepVerifier.create(service.streamQueueEvents(queueType, userId).map { it.event() })
+            .expectNext("update", "confirmed")
+            .thenCancel()
+            .verify(Duration.ofSeconds(3))
+    }
+
     @Test
     fun `정상 연결은 승격과 취소 알림을 받는 동안 닫히지 않는다`(): Unit = runBlocking {
         val queueType = "healthy"

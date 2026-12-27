@@ -8,6 +8,10 @@ import org.springframework.data.redis.RedisConnectionFailureException
 
 const val WAIT_QUEUE: String = ":user-queue:wait"
 const val ALLOW_QUEUE: String = ":user-queue:allow"
+
+// 입장했지만 아직 토큰을 받지 않은 사용자. 점수는 확인 마감 시각이며, 지나면 참가열의 자리를 회수한다
+const val UNCONFIRMED_QUEUE: String = ":user-queue:unconfirmed"
+
 const val CHANNEL_NAME = "queueing_system"
 const val ACTIVE_QUEUE_KEY = "active-allow-queue"
 const val SCHEDULING_KEY = "scheduling-key"

@@ -5,10 +5,12 @@
 -- KEYS[3] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
 -- KEYS[4] : 누적 승격 카운터 키 (queue:admitted:{queueType}, 영구 보존)
 -- KEYS[5] : 더 입장시킬 수 있는 인원 키 (queue:admission-quota)
+-- KEYS[6] : 확인을 기다리는 입장자 키 (ZSet, 점수는 확인 마감 시각)
 --
 -- ARGV[1] : 이번에 이 공연에서 승격할 수 있는 최대 인원 (limit)
 -- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
 -- ARGV[3] : queueType (레지스트리 멤버)
+-- ARGV[4] : 입장한 뒤 토큰을 받아야 하는 시간 밀리초 (confirmTtlMs)
 --
 -- 반환 값: { count, ids, admittedThrough } 구조의 JSON 문자열
 --   count           : 이번 tick에 승격된 사용자 수
@@ -20,10 +22,12 @@ local waitKey = KEYS[2]
 local activeKey = KEYS[3]
 local admittedKey = KEYS[4]
 local quotaKey = KEYS[5]
+local unconfirmedKey = KEYS[6]
 
 local limit = tonumber(ARGV[1])
 local tokenTtlMs = tonumber(ARGV[2])
 local queueType = ARGV[3]
+local confirmTtlMs = tonumber(ARGV[4])
 
 -- 시각은 앱 서버 시계가 아닌 마스터 시계 하나로 단일화한다 (다중 앱 서버 clock skew 제거).
 -- effect-replication 하에서 TIME은 복제 안전하다 — 결과 쓰기 명령만 복제되기 때문.
@@ -57,6 +61,7 @@ local waitUsers = redis.call('ZPOPMIN', waitKey, count)
 local promotedIds = {}
 for i = 1, #waitUsers, 2 do
     redis.call('ZADD', allowKey, expireAt, waitUsers[i])
+    redis.call('ZADD', unconfirmedKey, nowMs + confirmTtlMs, waitUsers[i])
     table.insert(promotedIds, waitUsers[i])
 end
 redis.call('DECRBY', quotaKey, #promotedIds)

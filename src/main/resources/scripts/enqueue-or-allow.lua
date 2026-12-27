@@ -5,10 +5,12 @@
 -- KEYS[3] : 시퀀스 카운터 키 (queue:seq:{queueType}, 영구 보존)
 -- KEYS[4] : 활성 큐 레지스트리 키 (active-allow-queue, Set)
 -- KEYS[5] : 더 입장시킬 수 있는 인원 키 (queue:admission-quota) — 스케줄러가 주기마다 다시 정한다
+-- KEYS[6] : 확인을 기다리는 입장자 키 (ZSet, 점수는 확인 마감 시각)
 
 -- ARGV[1] : userId
 -- ARGV[2] : 참가열 토큰 TTL 밀리초 (tokenTtlMs) — 만료 시각은 마스터 시계로 계산한다
 -- ARGV[3] : queueType (레지스트리 멤버)
+-- ARGV[4] : 입장한 뒤 토큰을 받아야 하는 시간 밀리초 (confirmTtlMs)
 
 -- 반환 값: 단일 정수
 -- -1 : 대기열 중복
@@ -21,10 +23,12 @@ local waitKey = KEYS[2]
 local seqKey = KEYS[3]
 local activeKey = KEYS[4]
 local quotaKey = KEYS[5]
+local unconfirmedKey = KEYS[6]
 
 local userId = ARGV[1]
 local tokenTtlMs = tonumber(ARGV[2])
 local queueType = ARGV[3]
+local confirmTtlMs = tonumber(ARGV[4])
 
 -- 시각은 앱 서버 시계가 아닌 마스터 시계 하나로 단일화한다 (다중 앱 서버 clock skew 제거).
 -- effect-replication 하에서 TIME은 복제 안전하다 — 결과 쓰기 명령만 복제되기 때문.
@@ -35,6 +39,13 @@ local expireAt = nowMs + tokenTtlMs
 -- 1. 참가열에서 만료된 항목 제거
 --    중복 확인보다 먼저 지워야, 입장 시간이 끝난 사용자가 다시 등록할 때 중복으로 거절되지 않는다
 redis.call('ZREMRANGEBYSCORE', allowKey, '-inf', nowMs)
+
+--    확인 시간을 넘긴 자리는 스케줄러가 주기마다 회수하지만, 본인이 먼저 다시 등록하면 여기서 비운다
+local confirmBy = redis.call('ZSCORE', unconfirmedKey, userId)
+if confirmBy and tonumber(confirmBy) <= nowMs then
+    redis.call('ZREM', allowKey, userId)
+    redis.call('ZREM', unconfirmedKey, userId)
+end
 
 -- 2. 대기열에 이미 존재하는지 확인
 if redis.call('ZSCORE', waitKey, userId) then
@@ -54,6 +65,7 @@ local waitCount = redis.call('ZCARD', waitKey)
 if remaining > 0 and waitCount == 0 then
     redis.call('DECR', quotaKey)
     redis.call('ZADD', allowKey, expireAt, userId)
+    redis.call('ZADD', unconfirmedKey, nowMs + confirmTtlMs, userId)
     -- 이 큐에 상태(allow)가 생겼으므로 스케줄링 대상으로 등록
     redis.call('SADD', activeKey, queueType)
     return 1
