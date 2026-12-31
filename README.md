@@ -22,11 +22,9 @@ ETC : SSE, Redis Pub/Sub<br><br>
 
 ---
 
-<img width="2708" height="852" alt="image" src="https://github.com/user-attachments/assets/e2ca84a9-05ae-4f3e-a287-d6f544f3c0e9" />
+<img width="2708" height="852" alt="image" src="https://github.com/user-attachments/assets/e2ca84a9-05ae-4f3e-a287-d6f544f3c0e9" /><br><br>
 
-Docker를 활용하여 분산 환경을 구성했으며, 각 애플리케이션 인스턴스는 시작 시 Redis Pub/Sub 채널을 구독하여 이벤트를 수신할 준비를 합니다.<br><br>
-
-본 프로젝트는 아래 전체 흐름 중 대기열 진입-참가열 승격(1,2,3단계)을 담당하며, 이후 좌석 조회-예약 확정(4,5,6단계)은 별도의 예약 프로젝트와 연계되어 동작합니다
+본 프로젝트는 아래 전체 흐름 중 대기열 과정(1,2,3단계)을 담당하며, 이후 예약 과정(4,5,6단계)은 별도의 예약 프로젝트와 연계되어 동작합니다
 
 <p align="center">
 <img width="800" height="300" alt="image" src="https://github.com/user-attachments/assets/ed3bb9db-be21-43d2-8706-c9c251af532c" /><br><br>
