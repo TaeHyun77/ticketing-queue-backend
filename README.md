@@ -24,7 +24,9 @@ ETC : SSE, Redis Pub/Sub<br><br>
 
 <img width="2708" height="852" alt="image" src="https://github.com/user-attachments/assets/e2ca84a9-05ae-4f3e-a287-d6f544f3c0e9" /><br><br>
 
-본 프로젝트는 아래 전체 흐름 중 대기열 과정(1,2,3단계)을 담당하며, 이후 예약 과정(4,5,6단계)은 별도의 예약 프로젝트와 연계되어 동작합니다
+**전체 서비스 흐름**
+
+전체 예약 과정 중 대기열 진입부터 참가열 입장까지의 과정을 담당하며, 이후 좌석 조회 및 예약 과정은 별도의 예약 프로젝트와 연동됩니다.
 
 <img width="708" height="186" alt="image" src="https://github.com/user-attachments/assets/810d6d34-7525-4b56-8180-0321cbbdda3c" /><br><br>
 
