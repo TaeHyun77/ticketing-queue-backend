@@ -34,13 +34,13 @@ ETC : SSE, Redis Pub/Sub<br><br>
 
 1. 등록 및 SSE 연결
 
-   클라이언트가 /register로 queueType, userId를 전송하면, 등록 결과(wait 큐 진입 / allow 큐 직행)를 응답으로 확인합니다. 이후 /stream에 SSE를 연결해 상태 변경을 실시간 수신합니다.
+   클라이언트가 /register로 queueType, userId를 전송하면, 등록 결과 (wait 큐 진입 / allow 큐 직행)를 응답으로 확인합니다. 이후 /stream에 SSE를 연결하여 상태 변경을 실시간 수신합니다.
 
 2. 오픈 확인과 Lua 원자 처리
 
    예매 오픈 전이거나 없는 공연이면 등록을 거절합니다. 오픈 시각은 예약 서버에서 10초마다 모두 받아 메모리에 두므로, 오픈 순간에 요청이 몰려도 예약 서버를 호출하지 않습니다. 예약 서버가 잠시 멈춰도 마지막으로 받은 값으로 등록을 계속 받습니다.
 
-   등록은 단일 Lua 스크립트로 원자 처리됩니다. ZSCORE로 중복을 체크하고, INCR로 score를 발급해 선착순 정렬을 보장합니다. 남은 입장 인원이 있고 대기자가 없을 때만 allow 큐에 직행하며, 그 외에는 wait 큐에 삽입합니다.
+   등록은 단일 Lua 스크립트로 원자 처리됩니다. ZSCORE로 중복을 체크하고, INCR로 score를 발급하여 선착순 정렬을 보장합니다. 남은 입장 인원이 있고 대기자가 없을 때만 allow 큐에 직행하며, 그 외에는 wait 큐에 삽입합니다.
 
 3. 스케줄러 승격 및 SSE 팬아웃
 
@@ -49,9 +49,9 @@ ETC : SSE, Redis Pub/Sub<br><br>
    StateFlow는 queueType별로 분리되며, conflation으로 최신 payload만 유지합니다.
    
    - 승격된 사용자 : ZRANK 없이 confirmed 이벤트를 즉시 전송합니다.
-   - 나머지 대기자 : ZRANK 없이 누적 승격 인원(admittedThrough)만 담은 moved 이벤트를 팬아웃합니다. 클라이언트는 연결 시 init 이벤트로 수신한 앵커값(초기 순번 R0, 초기 누적 승격 인원 A0)으로 'rank = R0 - (admittedThrough - A0)'를 로컬 계산합니다.
+   - 나머지 대기자 : ZRANK 없이 누적 승격 인원만 담은 moved 이벤트를 팬아웃합니다. 클라이언트는 연결 시 init 이벤트로 수신한 앵커값(초기 순번 R0, 초기 누적 승격 인원 A0)으로 'rank = R0 - (누적 인원 - A0)'를 로컬 계산합니다.
 
-     admittedThrough는 단조 증가 절대값이므로 StateFlow conflation으로 중간 이벤트가 유실되어도 최신 값 하나로 순번을 복원할 수 있습니다.
+     누적 인원은 단조 증가 절대값이므로 StateFlow conflation으로 중간 이벤트가 유실되어도 최신 값 하나로 순번을 복원할 수 있습니다.
 
 4. 입장 인원 제한
 
