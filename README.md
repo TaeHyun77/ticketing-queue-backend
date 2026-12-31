@@ -26,8 +26,7 @@ ETC : SSE, Redis Pub/Sub<br><br>
 
 본 프로젝트는 아래 전체 흐름 중 대기열 과정(1,2,3단계)을 담당하며, 이후 예약 과정(4,5,6단계)은 별도의 예약 프로젝트와 연계되어 동작합니다
 
-<p align="center">
-<img width="800" height="300" alt="image" src="https://github.com/user-attachments/assets/ed3bb9db-be21-43d2-8706-c9c251af532c" /><br><br>
+<img width="708" height="186" alt="image" src="https://github.com/user-attachments/assets/810d6d34-7525-4b56-8180-0321cbbdda3c" /><br><br>
 
 **대기열 등록 과정**<br>
 
