@@ -174,5 +174,5 @@ ETC : SSE, Redis Pub/Sub<br><br>
 
 ### 시연 영상
 ---
-[ 대기열 감소 시연 ]
+[ 대기열 사용자 제거에 따른 순번 변경 ]
 <img width="1080" height="608" alt="Image" src="https://github.com/user-attachments/assets/782d2b17-e757-4a8c-9139-08a10a1a8095" />
